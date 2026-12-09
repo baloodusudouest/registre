@@ -1,0 +1,6 @@
+[
+  {"cle": "bleue", "nom": "Chambre bleue", "lits": 2, "calendrier": "calendar.chambre_bleue",
+   "tableau": "maison-hotes/bleue", "utilisateur_jeton": "Invités Bleue"},
+  {"cle": "verte", "nom": "Chambre verte", "lits": 1, "calendrier": "calendar.chambre_verte",
+   "tableau": "maison-hotes/verte", "utilisateur_jeton": "Invités Verte"}
+]

@@ -1,0 +1,509 @@
+"""Registre : seul maître des séjours de la maison d'hôtes (dossier du 08/12/2026, avenant du 09/12/2026).
+
+Routes
+- public : /health, /api/session, /api/connexion, /api/deconnexion ;
+- session (maître ou hôte) : /api/chambres, /api/sejours…, /api/a-traiter, /api/envois…, /api/jetons… ;
+- maître seulement : Réglages (/api/reglages PUT, /api/restaurer), /api/journal, /api/terminer-tous,
+  /api/chambres/recharger ;
+- Home Assistant (REGISTRE_JETON_HA) : /ha/etat, /ha/sejours… ;
+- l'Anneau : /externe/sauvegarde (MAISON_JETON), /api/maison/services (session ou ANNEAU_CLE).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+
+from . import __version__, dates, maison
+from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
+from .annonces import Annonces
+from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
+from .base import Base
+from .chambres import Chambres
+from .config import APPLI, Config, charger
+from .ha import HomeAssistant
+from .sejours import Refus, Registre
+
+ETAT: dict = {}
+PUBLIQUES = ("/api/connexion", "/api/session")
+RESERVEES_MAITRE = ("/api/restaurer", "/api/journal", "/api/terminer-tous", "/api/chambres/recharger")
+journal = logging.getLogger("registre")
+HEURE_COPIE = "02:40"           # copie de nuit de registre.db (hors de maison.HEURES_COPIE, qui ne connaît pas Registre)
+HEURE_NUIT = (0, 1)             # passage de nuit : 00:01 heure de Paris
+TOUR_ANNONCES_S = 30
+
+REGLAGES_DEFAUTS: dict = {}
+REGLAGES_VARIABLES: dict = {}
+EXCLUS_SAUVEGARDE: tuple[str, ...] = ()
+
+
+# ================================================================ assemblage
+
+def _fichier_generation(cfg: Config, nom: str = "session_generation") -> Path:
+    return cfg.data / nom
+
+
+def _lire_generation(cfg: Config, nom: str = "session_generation") -> int:
+    try:
+        return int(_fichier_generation(cfg, nom).read_text().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None) -> None:
+    """Construit tout l'état de l'appli. Les tests passent un faux HA et de faux abonnés."""
+    cfg.data.mkdir(parents=True, exist_ok=True)
+    base = Base(cfg.data / "registre.db")
+    chambres = Chambres(cfg.data / "chambres.json")
+    ha = ha if ha is not None else HomeAssistant(cfg.ha_url, cfg.ha_token)
+    if abonnes_applis is None:
+        annuaire = maison.Annuaire()
+
+        def adresse(var: str, nom: str):
+            return lambda: var or annuaire.adresse(nom)
+
+        abonnes_applis = [
+            AbonneAppli("gazette", "Gazette", adresse(cfg.gazette_url, "Gazette"), maison.jeton_a_envoyer),
+            AbonneAppli("sillage", "Sillage", adresse(cfg.sillage_url, "Sillage"), maison.jeton_a_envoyer),
+            AbonneAppli("carnet", "carnet", adresse(cfg.carnet_url, "carnet"), maison.jeton_a_envoyer),
+        ]
+    abonnes = [AbonneCalendrier(ha, chambres, base), AbonneJetons(ha, chambres, base, horloge=horloge),
+               *abonnes_applis]
+    annonces = Annonces(base, abonnes, lecture_seule=lambda: cfg.lecture_seule)
+    registre = Registre(base, chambres, annonces, horloge=horloge)
+    annonces.registre = registre
+    ETAT.update(cfg=cfg, base=base, chambres=chambres, ha=ha, annonces=annonces, registre=registre,
+                abonnes={a.nom: a for a in abonnes},
+                sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
+                hote=SessionsHote(cfg.code_hote, _lire_generation(cfg, "hote_generation")),
+                reglages=maison.Reglages(cfg.data / "reglages.json", REGLAGES_DEFAUTS, REGLAGES_VARIABLES))
+    ETAT.setdefault("lire_anneau", None)
+
+
+async def _boucle_annonces() -> None:
+    maison.TACHES.declarer("annonces", TOUR_ANNONCES_S)
+    reveil = asyncio.Event()
+    ETAT["annonces"].reveil = reveil
+    while True:
+        try:
+            async with maison.TACHES.tour_async("annonces"):
+                await asyncio.to_thread(ETAT["annonces"].tour)
+        except Exception as exc:       # noqa: BLE001 — la boucle ne meurt jamais (leçon R4)
+            journal.warning("tour des annonces raté : %s", maison.message_erreur(exc))
+        reveil.clear()
+        try:
+            await asyncio.wait_for(reveil.wait(), TOUR_ANNONCES_S)
+            await asyncio.sleep(2)     # regroupe les gestes rapprochés
+        except asyncio.TimeoutError:
+            pass
+
+
+def prochain_passage(maintenant_utc: datetime) -> datetime:
+    """Prochain 00:01 de Paris (UTC), strictement après maintenant."""
+    paris = maintenant_utc.astimezone(dates.PARIS)
+    for j in range(0, 3):
+        jour = paris.date() + timedelta(days=j)
+        cible = datetime(jour.year, jour.month, jour.day, *HEURE_NUIT, tzinfo=dates.PARIS).astimezone(timezone.utc)
+        if cible > maintenant_utc:
+            return cible
+    raise RuntimeError("impossible")
+
+
+async def _boucle_nuit() -> None:
+    maison.TACHES.declarer("passage-de-nuit", 86400)
+    while True:
+        try:
+            async with maison.TACHES.tour_async("passage-de-nuit"):
+                await asyncio.to_thread(ETAT["registre"].passage_de_nuit)
+        except Exception as exc:       # noqa: BLE001
+            journal.warning("passage de nuit raté : %s", maison.message_erreur(exc))
+        cible = prochain_passage(datetime.now(timezone.utc))
+        while (reste := (cible - datetime.now(timezone.utc)).total_seconds()) > 0:
+            await asyncio.sleep(min(reste, 3600))
+
+
+@asynccontextmanager
+async def cycle(app: FastAPI):
+    if "registre" not in ETAT:
+        assembler(ETAT.get("cfg") or charger())
+    taches = []
+    if not ETAT.get("sans_boucles"):
+        taches = [asyncio.create_task(_boucle_annonces()), asyncio.create_task(_boucle_nuit()),
+                  asyncio.create_task(maison.planifier_copie(APPLI, [ETAT["base"].chemin],
+                                                             ETAT["cfg"].data / "copies", HEURE_COPIE))]
+    yield
+    for t in taches:
+        t.cancel()
+
+
+app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, redoc_url=None)
+
+
+# ================================================================ sécurité
+
+def role_de(request: Request) -> str | None:
+    if "sessions" not in ETAT:
+        return None
+    return role(ETAT["sessions"], ETAT["hote"], request.cookies)
+
+
+@app.middleware("http")
+async def garde(request: Request, appel):
+    chemin = request.url.path
+    if chemin.startswith("/api/") and chemin not in PUBLIQUES:
+        r = role_de(request)
+        if r is None:
+            return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
+        reserve = chemin.startswith(RESERVEES_MAITRE) or (chemin == "/api/reglages" and request.method != "GET")
+        if reserve and r != "maitre":
+            return JSONResponse({"detail": "Réservé au maître de maison."}, status_code=403)
+        request.state.role = r
+    reponse = await appel(request)
+    if chemin.startswith(("/api/", "/externe/", "/ha/")):
+        reponse.headers["Cache-Control"] = "no-store"
+    return reponse
+
+
+def auteur(request: Request) -> str:
+    return getattr(request.state, "role", None) or "maitre"
+
+
+def exiger_jeton_ha(request: Request) -> None:
+    attendu = ETAT["cfg"].jeton_ha
+    if not attendu:
+        raise HTTPException(404, "Not Found")             # jeton vide : porte fermée
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), (attendu,)):
+        raise HTTPException(401, "Jeton manquant ou invalide.")
+
+
+@app.exception_handler(Refus)
+async def _refus(_: Request, exc: Refus):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.statut)
+
+
+# ================================================================ fiches « Connexion » (contrat 3)
+SERVICES = maison.Services(APPLI)
+
+
+def _declarer_services() -> None:
+    def ha_essai():
+        return ETAT["ha"].essai()
+
+    def appli_essai(nom):
+        return lambda: ETAT["abonnes"][nom].essai()
+
+    SERVICES.ajouter(
+        "home-assistant", "Home Assistant",
+        lit="Les jetons d'invité existants (pour relire leur uid) et les évènements des calendriers des chambres.",
+        ecrit="Les calendriers des chambres (recopie de Registre, marqueur registre:<id>) et les jetons d'invité.",
+        regle=lambda: "ha" in ETAT and ETAT["ha"].relie(), reglage="REGISTRE_HA_URL et REGISTRE_HA_TOKEN",
+        essai=ha_essai)
+    for nom, libelle, ecrit in (
+            ("gazette", "Gazette", "Chaque changement de séjour (journal à préparer, à retirer)."),
+            ("sillage", "Sillage", "Chaque changement de séjour (page d'invité de la chambre)."),
+            ("carnet", "carnet", "Chaque changement de séjour (séjours de chaque invité).")):
+        SERVICES.ajouter(nom, libelle, genre="maison", cible=nom,
+                         lit="Rien pour l'instant (accusés de réception seulement).", ecrit=ecrit,
+                         regle=(lambda n: lambda: "abonnes" in ETAT and ETAT["abonnes"][n].relie())(nom),
+                         reglage="MAISON_JETON", essai=appli_essai(nom))
+
+
+_declarer_services()
+maison.monter_services(app, SERVICES, lambda r: role_de(r) is not None)
+
+
+# ================================================================ public
+
+@app.get("/health")
+def sante(request: Request):
+    session_ok = role_de(request) is not None
+    corps = {"ok": True, "version": __version__, **maison.sante(request, session_ok=session_ok)}
+    # les nombres ne disent rien sans session ni ANNEAU_CLE (présence d'invités sur le réseau local)
+    if session_ok or maison.cle_anneau_valide(request.headers):
+        corps["nombres"] = {"sejours_a_venir": len(ETAT["registre"].liste()), "a_traiter": _nombre_a_traiter()}
+    return corps
+
+
+@app.get("/api/session")
+def session(request: Request):
+    r = role_de(request)
+    cfg = ETAT["cfg"]
+    return {"connecte": r is not None, "role": r, "version": __version__,
+            "nom": (cfg.nom_maitre if r == "maitre" else cfg.nom_hote) if r else "",
+            "lecture_seule": cfg.lecture_seule, "origine_lecture_seule": cfg.origine_lecture_seule}
+
+
+@app.post("/api/connexion")
+async def connexion(request: Request, corps: dict = Body(...)):
+    """Un seul champ : le mot de passe commun (maître) ou le code de l'hôte."""
+    s, h = ETAT["sessions"], ETAT["hote"]
+    if ETAT["cfg"].attente_connexion:
+        await asyncio.sleep(s.attente())
+    propose = str(corps.get("mot_de_passe", ""))
+    if s.verifier_mot_de_passe(propose):
+        r = JSONResponse({"ok": True, "role": "maitre"})
+        r.set_cookie(s.cookie, s.creer(), max_age=DUREE, httponly=True, samesite="strict", secure=en_https(request))
+        return r
+    if h.actif and h.verifier_code(propose):
+        r = JSONResponse({"ok": True, "role": "hote"})
+        r.set_cookie(h.cookie, h.creer(), max_age=DUREE, httponly=True, samesite="strict", secure=en_https(request))
+        return r
+    if h.actif and h.bloque():
+        raise HTTPException(429, f"Trop d'essais : réessaie dans {int(h.bloque() // 60) + 1} min.")
+    raise HTTPException(401, "Mot de passe ou code incorrect.")
+
+
+@app.post("/api/deconnexion")
+def deconnexion(request: Request):
+    r_ = role_de(request)
+    cfg = ETAT["cfg"]
+    if r_ == "hote":
+        h = ETAT["hote"]
+        h.generation += 1
+        try:
+            _fichier_generation(cfg, "hote_generation").write_text(str(h.generation))
+        except OSError:
+            pass
+    else:
+        s = ETAT["sessions"]
+        s.generation += 1
+        try:
+            _fichier_generation(cfg).write_text(str(s.generation))
+        except OSError:
+            pass
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(ETAT["sessions"].cookie)
+    r.delete_cookie(ETAT["hote"].cookie)
+    if r_ == "maitre":
+        r.delete_cookie(COMMUN)
+    return r
+
+
+# ================================================================ séjours (session)
+
+def _chambres_publiques() -> dict:
+    ch = ETAT["chambres"]
+    return {"chambres": [c.public() for c in ch.toutes()], "erreur": ch.erreur}
+
+
+@app.get("/api/chambres")
+def api_chambres():
+    return _chambres_publiques()
+
+
+@app.post("/api/chambres/recharger")
+def api_chambres_recharger():
+    ETAT["chambres"].recharger()
+    return _chambres_publiques()
+
+
+@app.get("/api/sejours")
+def api_sejours(depuis: str = ""):
+    try:
+        d = dates.jour(depuis) if depuis else None
+    except ValueError as exc:
+        raise HTTPException(400, "Date attendue sous la forme AAAA-MM-JJ.") from exc
+    reg: Registre = ETAT["registre"]
+    return {"aujourdhui": reg.aujourdhui().isoformat(), "sejours": reg.liste(depuis=d),
+            **_chambres_publiques()}
+
+
+def _fiche(sejour_id: str) -> dict:
+    s = ETAT["registre"].sejour(sejour_id, complet=True)
+    s["envois"] = ETAT["annonces"].etat_sejour(sejour_id)
+    noms = {"maitre": ETAT["cfg"].nom_maitre, "hote": ETAT["cfg"].nom_hote, "carte_ha": "Carte Home Assistant",
+            "registre": "Registre", "reprise": "Reprise"}
+    for h in s["historique"]:
+        h["auteur_nom"] = noms.get(h["auteur"], h["auteur"])
+    s["habitues"] = [i["personne_id"] for i in s["invites"]
+                     if ETAT["registre"].habitue(i["personne_id"], sejour_id)]
+    return s
+
+
+@app.get("/api/sejours/{sejour_id}")
+def api_sejour(sejour_id: str):
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours")
+def api_creer(request: Request, corps: dict = Body(...)):
+    s = ETAT["registre"].creer(str(corps.get("chambre", "")), corps.get("arrivee"), corps.get("depart"),
+                               corps.get("invites"), auteur(request), lit=corps.get("lit"),
+                               album=str(corps.get("album") or ""))
+    return _fiche(s["id"])
+
+
+@app.post("/api/sejours/{sejour_id}/dates")
+def api_dates(request: Request, sejour_id: str, corps: dict = Body(...)):
+    ETAT["registre"].modifier_dates(sejour_id, auteur(request), corps.get("arrivee"), corps.get("depart"),
+                                    version_attendue=corps.get("version"))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/invites")
+def api_invites(request: Request, sejour_id: str, corps: dict = Body(...)):
+    ETAT["registre"].modifier_invites(sejour_id, auteur(request), corps.get("invites"))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/annuler")
+def api_annuler(request: Request, sejour_id: str):
+    ETAT["registre"].annuler(sejour_id, auteur(request))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/terminer")
+def api_terminer(request: Request, sejour_id: str):
+    ETAT["registre"].terminer(sejour_id, auteur(request))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/arrivee")
+def api_arrivee(request: Request, sejour_id: str):
+    ETAT["registre"].noter_arrivee(sejour_id, auteur(request))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/album")
+def api_album(request: Request, sejour_id: str, corps: dict = Body(...)):
+    ETAT["registre"].changer_album(sejour_id, auteur(request), str(corps.get("album") or ""))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/terminer-tous")
+def api_terminer_tous(request: Request):
+    return {"termines": ETAT["registre"].terminer_tous(auteur(request))}
+
+
+# ================================================================ À traiter
+
+def _jetons_a_supprimer() -> list[dict]:
+    return ETAT["base"].lignes("SELECT j.id, j.nom_jeton, j.debut, j.fin, j.sejour_id FROM jetons j "
+                               "WHERE j.etat = 'a_supprimer' ORDER BY j.id")
+
+
+def _a_traiter() -> list[dict]:
+    non_recues = ETAT["annonces"].non_recues()
+    jetons = _jetons_a_supprimer()
+    tuiles = [
+        {"id": "annonces", "nom": "Annonces non reçues", "nombre": len(non_recues), "elements": non_recues},
+        {"id": "jetons", "nom": "Jetons à supprimer", "nombre": len(jetons), "elements": jetons},
+    ]
+    if ETAT["chambres"].erreur:
+        tuiles.insert(0, {"id": "chambres", "nom": "Chambres à régler", "nombre": 1,
+                          "elements": [{"message": ETAT["chambres"].erreur}]})
+    return tuiles
+
+
+def _nombre_a_traiter() -> int:
+    return sum(t["nombre"] for t in _a_traiter())
+
+
+@app.get("/api/a-traiter")
+def api_a_traiter():
+    return {"tuiles": _a_traiter()}
+
+
+@app.post("/api/envois/{abonne}/{sejour_id}/renvoyer")
+def api_renvoyer(abonne: str, sejour_id: str):
+    if abonne not in ETAT["abonnes"]:
+        raise HTTPException(404, "Abonné inconnu.")
+    ok = ETAT["annonces"].renvoyer(abonne, sejour_id)
+    return {"ok": ok, "envois": ETAT["annonces"].etat_sejour(sejour_id)}
+
+
+@app.post("/api/jetons/{jeton_id}/supprime")
+def api_jeton_supprime(jeton_id: int):
+    """Coché par l'hôte une fois le jeton supprimé à la main dans l'onglet Guest de HA."""
+    n = ETAT["base"].executer("UPDATE jetons SET etat = 'supprime', maj_le = ? WHERE id = ? AND etat = 'a_supprimer'",
+                              (datetime.now(timezone.utc).isoformat(timespec="seconds"), jeton_id))
+    if not n:
+        raise HTTPException(404, "Jeton introuvable ou pas à supprimer.")
+    return {"ok": True}
+
+
+@app.get("/api/journal")
+def api_journal():
+    return {"ecritures": ETAT["base"].lignes("SELECT * FROM journal_ecritures ORDER BY id DESC LIMIT 200")}
+
+
+# ================================================================ Home Assistant (jeton REGISTRE_JETON_HA)
+
+@app.get("/ha/etat")
+def ha_etat(request: Request):
+    exiger_jeton_ha(request)
+    return {"version": __version__, **ETAT["registre"].etat_maison(), "a_traiter": _nombre_a_traiter()}
+
+
+@app.post("/ha/sejours")
+def ha_creer(request: Request, corps: dict = Body(...)):
+    exiger_jeton_ha(request)
+    s = ETAT["registre"].creer(str(corps.get("chambre", "")), corps.get("arrivee"), corps.get("depart"),
+                               corps.get("invites"), "carte_ha", lit=corps.get("lit"))
+    return {"id": s["id"], "version": s["version"], "etat": s["etat"], "lit": s["lit"]}
+
+
+@app.patch("/ha/sejours/{sejour_id}")
+def ha_modifier(request: Request, sejour_id: str, corps: dict = Body(...)):
+    exiger_jeton_ha(request)
+    s = ETAT["registre"].modifier_dates(sejour_id, "carte_ha", corps.get("arrivee"), corps.get("depart"))
+    return {"id": s["id"], "version": s["version"], "etat": s["etat"]}
+
+
+@app.post("/ha/sejours/{sejour_id}/{geste}")
+def ha_geste(request: Request, sejour_id: str, geste: str):
+    exiger_jeton_ha(request)
+    reg: Registre = ETAT["registre"]
+    faire = {"annuler": reg.annuler, "terminer": reg.terminer, "arrivee": reg.noter_arrivee}.get(geste)
+    if faire is None:
+        raise HTTPException(404, "Geste inconnu.")
+    s = faire(sejour_id, "carte_ha")
+    return {"id": s["id"], "version": s["version"], "etat": s["etat"]}
+
+
+# ================================================================ réglages et sauvegarde (contrat 2)
+
+@app.get("/api/reglages")
+def lire_reglages():
+    return {"reglages": ETAT["reglages"].tout()}
+
+
+@app.put("/api/reglages")
+def changer_reglages(corps=Body(...)):
+    if not isinstance(corps, dict):
+        raise HTTPException(400, "Réglages attendus sous la forme {clé: valeur}.")
+    try:
+        return {"reglages": ETAT["reglages"].changer(corps)}
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, f"Valeur refusée : {exc}.") from exc
+
+
+@app.get("/externe/sauvegarde")
+def externe_sauvegarde(request: Request):
+    acceptes = maison.jetons()
+    if not acceptes:
+        raise HTTPException(404, "Not Found")
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
+        raise HTTPException(401, "Jeton commun manquant ou invalide.")
+    return maison.sauvegarde(APPLI, __version__, ETAT["reglages"].tout(), exclus=EXCLUS_SAUVEGARDE)
+
+
+# ================================================================ interface
+
+@app.get("/{chemin:path}")
+def interface(chemin: str):
+    if chemin.startswith(("api/", "ha/", "externe/")):
+        raise HTTPException(404, "Not Found")
+    statique = ETAT["cfg"].static
+    fichier = (statique / chemin).resolve() if chemin else None
+    if fichier and fichier.is_file() and statique.resolve() in fichier.parents:
+        return FileResponse(fichier)
+    index = statique / "index.html"
+    if index.is_file():
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return JSONResponse({"detail": "Interface non compilée."}, status_code=404)

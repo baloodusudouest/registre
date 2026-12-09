@@ -1,0 +1,26 @@
+# Service registre à placer dans la stack homelab.yml (Portainer).
+# Les variables viennent des « Environment variables » de la stack (voir .env.example).
+# Suivi par Watchtower comme les autres applis (choix du 08/12/2026) : aucune étiquette watchtower ici.
+services:
+  registre:
+    image: ghcr.io/baloodusudouest/registre:${REGISTRE_VERSION:-latest}
+    container_name: registre
+    restart: unless-stopped
+    ports:
+      - "${PORT_REGISTRE:-8090}:8090"       # réseau local (Home Assistant l'appelle) et Tailscale
+    environment:
+      - TZ=Europe/Paris
+      - MAISON_PASSWORD=${MAISON_PASSWORD}                 # mot de passe commun (12 caractères au moins) : compte maître
+      - MAISON_JETON=${MAISON_JETON:-}                     # jeton commun : annonces vers Gazette, Sillage, carnet ; sauvegarde
+      - ANNEAU_CLE=${ANNEAU_CLE:-}                         # l'Anneau lit les fiches « Connexion » et les nombres de /health
+      - MAISON_LECTURE_SEULE=${MAISON_LECTURE_SEULE:-}     # « oui » : rien n'est écrit hors de chez Registre
+      - REGISTRE_LECTURE_SEULE=${REGISTRE_LECTURE_SEULE:-} # forçage pour Registre seul : « oui » ou « non »
+      - REGISTRE_CODE_HOTE=${REGISTRE_CODE_HOTE:-}         # code du compte hôte (8 caractères au moins, ≠ MAISON_PASSWORD)
+      - REGISTRE_HOTE_NOM=${REGISTRE_HOTE_NOM:-}           # nom affiché de l'hôte (journal des séjours)
+      - REGISTRE_MAITRE_NOM=${REGISTRE_MAITRE_NOM:-}       # nom affiché du maître
+      - REGISTRE_JETON_HA=${REGISTRE_JETON_HA:-}           # Home Assistant appelle /ha/… ; vide = porte fermée
+      - REGISTRE_HA_URL=${REGISTRE_HA_URL:-}               # Registre appelle Home Assistant ; vide = aucun appel
+      - REGISTRE_HA_TOKEN=${REGISTRE_HA_TOKEN:-}           # jeton longue durée d'un utilisateur HA dédié
+      # - REGISTRE_GAZETTE_URL=…                           # facultatif : sinon l'annuaire de l'Anneau
+    volumes:
+      - ${REGISTRE_DATA_DIR}:/data          # registre.db, chambres.json (posé à la main), copies de nuit

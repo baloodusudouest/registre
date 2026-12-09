@@ -1,0 +1,70 @@
+"""Réglages lus dans l'environnement du conteneur. Aucune valeur personnelle dans le code.
+
+Variables d'installation seulement (les réglages d'usage vivent dans l'appli, écran Réglages) :
+- MAISON_PASSWORD (commun, 12 caractères au moins), MAISON_JETON, ANNEAU_CLE, MAISON_LECTURE_SEULE ;
+- REGISTRE_LECTURE_SEULE : forçage pour Registre seul (« oui » / « non ») ;
+- REGISTRE_CODE_HOTE : code du compte hôte (≠ MAISON_PASSWORD ; vide = pas de compte hôte) ;
+  REGISTRE_HOTE_NOM : nom affiché de l'hôte ; REGISTRE_MAITRE_NOM : nom affiché du maître ;
+- REGISTRE_JETON_HA : jeton des adresses /ha/… (Home Assistant appelle Registre ; vide = porte fermée) ;
+- REGISTRE_HA_URL, REGISTRE_HA_TOKEN : Registre appelle Home Assistant (vide = aucun appel) ;
+- REGISTRE_GAZETTE_URL, REGISTRE_SILLAGE_URL, REGISTRE_CARNET_URL : facultatives (défaut : annuaire de l'Anneau) ;
+- REGISTRE_DATA (défaut /data), REGISTRE_PORT (défaut 8090).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import maison
+
+APPLI = "registre"
+
+
+def _env(nom: str) -> str:
+    return (os.environ.get(nom) or "").strip()
+
+
+@dataclass(frozen=True)
+class Config:
+    password: str
+    data: Path
+    static: Path
+    attente_connexion: bool = True   # délai anti-essais ; coupé dans les tests
+    lecture_seule: bool = False
+    origine_lecture_seule: str = ""
+    code_hote: str = ""
+    nom_hote: str = "Hôte"
+    nom_maitre: str = "Maître"
+    jeton_ha: str = ""
+    ha_url: str = ""
+    ha_token: str = ""
+    gazette_url: str = ""
+    sillage_url: str = ""
+    carnet_url: str = ""
+
+
+def charger() -> Config:
+    mot_de_passe = maison.mot_de_passe()
+    if len(mot_de_passe) < 12:
+        raise SystemExit("MAISON_PASSWORD est absent ou trop court (12 caractères au moins) : "
+                         "Registre ne démarre pas.")
+    code = _env("REGISTRE_CODE_HOTE")
+    if code and (len(code) < 8 or code == mot_de_passe):
+        raise SystemExit("REGISTRE_CODE_HOTE : 8 caractères au moins, et différent de MAISON_PASSWORD.")
+    return Config(
+        password=mot_de_passe,
+        data=Path(_env("REGISTRE_DATA") or "/data"),
+        static=Path(__file__).parent / "static",
+        lecture_seule=maison.lecture_seule("REGISTRE_LECTURE_SEULE"),
+        origine_lecture_seule=maison.origine_lecture_seule("REGISTRE_LECTURE_SEULE"),
+        code_hote=code,
+        nom_hote=_env("REGISTRE_HOTE_NOM") or "Hôte",
+        nom_maitre=_env("REGISTRE_MAITRE_NOM") or "Maître",
+        jeton_ha=_env("REGISTRE_JETON_HA"),
+        ha_url=_env("REGISTRE_HA_URL"),
+        ha_token=_env("REGISTRE_HA_TOKEN"),
+        gazette_url=_env("REGISTRE_GAZETTE_URL"),
+        sillage_url=_env("REGISTRE_SILLAGE_URL"),
+        carnet_url=_env("REGISTRE_CARNET_URL"),
+    )

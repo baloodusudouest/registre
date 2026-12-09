@@ -1,0 +1,267 @@
+<script>
+  // Fiche d'un séjour : tout au même endroit pour les hôtes (dossier § 2).
+  // Blocs : Séjour (dates, état, gestes), Invités, Accès (jetons), Annonces (qui a reçu quoi), Journal.
+  // Un seul bouton plein par bloc.
+  import { onMount } from 'svelte'
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import { api } from '$lib/api.js'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import { periode, quand, ETATS, QUOI, noms } from '$lib/format.js'
+
+  let { id, session, onchange = () => {} } = $props()
+
+  let s = $state(null)
+  let erreur = $state('')
+  let message = $state('')
+  let attente = $state(false)
+  let mode = $state('')                 // '', 'dates', 'invites', 'annuler', 'terminer', 'album'
+  let arrivee = $state('')
+  let depart = $state('')
+  let invites = $state([])
+  let album = $state('')
+
+  const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
+
+  async function lire() {
+    try {
+      s = await api.get('/api/sejours/' + encodeURIComponent(id))
+      erreur = ''
+    } catch (err) {
+      erreur = err.message
+    }
+  }
+
+  function ouvrir(m) {
+    message = ''
+    mode = m
+    arrivee = s.arrivee
+    depart = s.depart
+    invites = s.invites.map((i) => ({ ...i }))
+    album = s.album
+  }
+
+  async function faire(chemin, corps, reussite) {
+    attente = true
+    message = ''
+    try {
+      s = await api.post(`/api/sejours/${encodeURIComponent(id)}/${chemin}`, corps)
+      mode = ''
+      message = reussite
+      onchange()
+    } catch (err) {
+      message = err.message
+    }
+    attente = false
+  }
+
+  const enregistrerDates = (e) => {
+    e.preventDefault()
+    faire('dates', { arrivee, depart, version: s.version }, 'Dates enregistrées.')
+  }
+  const enregistrerInvites = (e) => {
+    e.preventDefault()
+    faire('invites', { invites: invites.filter((i) => i.nom.trim()) }, 'Invités enregistrés.')
+  }
+  const enregistrerAlbum = (e) => {
+    e.preventDefault()
+    faire('album', { album }, album ? "Lien d'album enregistré." : "Lien d'album retiré.")
+  }
+
+  async function renvoyer(abonne) {
+    try {
+      const r = await api.post(`/api/envois/${abonne}/${encodeURIComponent(id)}/renvoyer`)
+      s = { ...s, envois: r.envois }
+    } catch (err) {
+      message = err.message
+    }
+  }
+
+  onMount(lire)
+</script>
+
+<a href="#/sejours" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+  <ArrowLeft class="size-4" aria-hidden="true" /> Séjours
+</a>
+
+{#if erreur}
+  <p class="text-sm text-destructive" role="alert">{erreur}</p>
+{:else if !s}
+  <p class="text-sm text-muted-foreground">Lecture du séjour…</p>
+{:else}
+  <header class="mb-6">
+    <h1 class="titre break-words">{noms(s)}</h1>
+    <p class="mt-2 text-muted-foreground">
+      {s.chambre_nom}, lit {s.lit}.
+      <span class={s.etat === 'en_cours' ? 'text-primary' : ''}>{ETATS[s.etat]}</span>
+      <span class="text-xs">(n° {s.id_court})</span>
+    </p>
+  </header>
+
+  {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
+
+  <div class="grid gap-4 lg:grid-cols-2">
+    <!-- Séjour -->
+    <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-sejour">
+      <h2 id="b-sejour" class="mb-3 font-medium">Séjour</h2>
+      <p class="text-lg tabular-nums">{periode(s.arrivee, s.depart)}</p>
+      {#if s.arrivee_detectee}
+        <p class="mt-1 text-sm text-muted-foreground">Arrivés dans la chambre le {quand(s.arrivee_detectee)}.</p>
+      {/if}
+
+      {#if mode === 'dates'}
+        <form class="mt-4 grid gap-3 sm:grid-cols-2" onsubmit={enregistrerDates}>
+          <label class="flex flex-col gap-1 text-sm">Arrivée
+            <input type="date" bind:value={arrivee} disabled={s.etat === 'en_cours'} required
+              class="h-10 rounded-lg border border-input bg-transparent px-3 disabled:opacity-60" />
+          </label>
+          <label class="flex flex-col gap-1 text-sm">Départ (dernier jour)
+            <input type="date" bind:value={depart} min={arrivee} required class="h-10 rounded-lg border border-input bg-transparent px-3" />
+          </label>
+          <div class="flex gap-2 sm:col-span-2">
+            <Button type="submit" disabled={attente}>Enregistrer les dates</Button>
+            <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
+          </div>
+        </form>
+      {:else if mode === 'annuler'}
+        <div class="mt-4 rounded-xl border border-destructive/50 p-4 text-sm">
+          <p>Annuler ce séjour ? Home Assistant, Gazette, Sillage et carnet seront prévenus, et le jeton d'accès passera
+            dans « Jetons à supprimer ». Un séjour annulé ne se rouvre pas.</p>
+          <div class="mt-3 flex gap-2">
+            <Button variant="destructive" disabled={attente} onclick={() => faire('annuler', {}, 'Séjour annulé.')}>Annuler le séjour</Button>
+            <Button variant="ghost" onclick={() => (mode = '')}>Garder le séjour</Button>
+          </div>
+        </div>
+      {:else if mode === 'terminer'}
+        <div class="mt-4 rounded-xl border p-4 text-sm">
+          <p>Les invités sont partis ? Le séjour passe « Terminé » et la chambre se libère.</p>
+          <div class="mt-3 flex gap-2">
+            <Button disabled={attente} onclick={() => faire('terminer', {}, 'Séjour terminé.')}>Séjour terminé</Button>
+            <Button variant="ghost" onclick={() => (mode = '')}>Pas encore</Button>
+          </div>
+        </div>
+      {:else if !fini}
+        <div class="mt-4 flex flex-wrap gap-2">
+          <Button onclick={() => ouvrir('dates')}>Modifier les dates</Button>
+          {#if s.etat === 'en_cours' && !s.arrivee_detectee}
+            <Button variant="outline" disabled={attente} onclick={() => faire('arrivee', {}, 'Arrivée notée.')}>Noter l'arrivée</Button>
+          {/if}
+          {#if s.etat === 'en_cours'}
+            <Button variant="outline" onclick={() => ouvrir('terminer')}>Séjour terminé</Button>
+          {/if}
+          <Button variant="ghost" class="text-destructive" onclick={() => ouvrir('annuler')}>Annuler le séjour</Button>
+        </div>
+      {/if}
+    </section>
+
+    <!-- Invités -->
+    <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-invites">
+      <h2 id="b-invites" class="mb-3 font-medium">Invités</h2>
+      {#if mode === 'invites'}
+        <form class="flex flex-col gap-3" onsubmit={enregistrerInvites}>
+          {#each invites as inv, i}
+            <label class="flex flex-col gap-1 text-sm">Invité {i + 1}
+              <input bind:value={inv.nom} maxlength="80" class="h-10 rounded-lg border border-input bg-transparent px-3" />
+            </label>
+          {/each}
+          {#if invites.length < 4}
+            <button type="button" class="self-start text-sm text-primary" onclick={() => (invites = [...invites, { nom: '', personne_id: '' }])}>
+              Ajouter un invité</button>
+          {/if}
+          <div class="flex gap-2">
+            <Button type="submit" disabled={attente}>Enregistrer les invités</Button>
+            <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
+          </div>
+        </form>
+      {:else}
+        <ul class="flex flex-col gap-2">
+          {#each s.invites as inv}
+            <li class="flex items-baseline justify-between gap-2">
+              <span class="font-medium">{inv.nom}</span>
+              <span class="text-xs text-muted-foreground">
+                {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+        <p class="mt-3 text-xs text-muted-foreground">Allergies et aliments : bientôt lus dans carnet.</p>
+        {#if !fini}
+          <Button class="mt-4" variant="outline" onclick={() => ouvrir('invites')}>Modifier les invités</Button>
+        {/if}
+      {/if}
+    </section>
+
+    <!-- Accès -->
+    <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-acces">
+      <h2 id="b-acces" class="mb-3 font-medium">Accès</h2>
+      {#if !s.jetons.length}
+        <p class="text-sm text-muted-foreground">
+          {fini ? 'Aucun jeton.' : "Le jeton d'accès sera créé par Home Assistant dès qu'il sera relié."}</p>
+      {:else}
+        <ul class="flex flex-col gap-2 text-sm">
+          {#each s.jetons as j}
+            <li class="flex items-baseline justify-between gap-2">
+              <span class="min-w-0 truncate">{j.nom_jeton}</span>
+              <span class={['shrink-0 text-xs', j.etat === 'actif' ? 'text-primary' : 'text-muted-foreground']}>
+                {({ demande: 'Demandé à HA', actif: 'Actif', a_supprimer: 'À supprimer dans HA', supprime: 'Supprimé' })[j.etat]}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <div class="mt-4 border-t pt-4">
+        {#if mode === 'album'}
+          <form class="flex flex-col gap-2" onsubmit={enregistrerAlbum}>
+            <label class="flex flex-col gap-1 text-sm">Lien de l'album partagé
+              <input type="url" bind:value={album} placeholder="https://" class="h-10 rounded-lg border border-input bg-transparent px-3" />
+            </label>
+            <div class="flex gap-2">
+              <Button type="submit" variant="outline" disabled={attente}>Enregistrer le lien</Button>
+              <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
+            </div>
+          </form>
+        {:else}
+          <p class="text-sm">
+            {#if s.album}<a class="text-primary underline-offset-4 hover:underline" href={s.album} target="_blank" rel="noreferrer">Album partagé</a>
+            {:else}<span class="text-muted-foreground">Pas d'album partagé.</span>{/if}
+            <button class="ml-2 text-sm text-muted-foreground underline-offset-4 hover:underline" onclick={() => ouvrir('album')}>
+              {s.album ? 'Changer' : 'Ajouter le lien'}</button>
+          </p>
+        {/if}
+      </div>
+    </section>
+
+    <!-- Annonces -->
+    <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-annonces">
+      <h2 id="b-annonces" class="mb-3 font-medium">Prévenus</h2>
+      <ul class="flex flex-col gap-2 text-sm">
+        {#each s.envois as e}
+          <li class="flex items-baseline justify-between gap-2">
+            <span>{e.libelle}</span>
+            <span class="text-right text-xs">
+              {#if !e.relie}<span class="text-muted-foreground">Pas relié</span>
+              {:else if e.a_jour}<span class="text-primary">À jour</span>
+              {:else}
+                <span class="text-muted-foreground" title={e.derniere_erreur}>En attente{e.derniere_erreur ? ' : ' + e.derniere_erreur : ''}</span>
+                <button class="ml-1 text-primary" onclick={() => renvoyer(e.abonne)}>Renvoyer</button>
+              {/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    <!-- Journal -->
+    <section class="rounded-2xl border bg-card p-5 lg:col-span-2" aria-labelledby="b-journal">
+      <h2 id="b-journal" class="mb-3 font-medium">Journal</h2>
+      <ol class="flex flex-col gap-1.5 text-sm">
+        {#each [...s.historique].reverse() as h}
+          <li class="flex flex-wrap gap-x-3">
+            <span class="w-32 shrink-0 text-muted-foreground tabular-nums">{quand(h.quand)}</span>
+            <span>{QUOI[h.quoi] ?? h.quoi}</span>
+            <span class="text-muted-foreground">par {h.auteur_nom}</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  </div>
+{/if}
