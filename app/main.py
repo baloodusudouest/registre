@@ -60,7 +60,7 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None) -> None:
     cfg.data.mkdir(parents=True, exist_ok=True)
     base = Base(cfg.data / "registre.db")
     chambres = Chambres(cfg.data / "chambres.json")
-    ha = ha if ha is not None else HomeAssistant(cfg.ha_url, cfg.ha_token)
+    ha = ha if ha is not None else HomeAssistant(cfg.ha_url, cfg.ha_token, cfg.ha_token_admin)
     if abonnes_applis is None:
         annuaire = maison.Annuaire()
 
@@ -199,9 +199,12 @@ def _declarer_services() -> None:
 
     SERVICES.ajouter(
         "home-assistant", "Home Assistant",
-        lit="Les jetons d'invité existants (pour relire leur uid) et les évènements des calendriers des chambres.",
-        ecrit="Les calendriers des chambres (recopie de Registre, marqueur registre:<id>) et les jetons d'invité.",
-        regle=lambda: "ha" in ETAT and ETAT["ha"].relie(), reglage="REGISTRE_HA_URL et REGISTRE_HA_TOKEN",
+        lit="Les évènements des calendriers des chambres ; avec le jeton administrateur, la liste des jetons "
+            "d'invité (pour supprimer ceux de Registre).",
+        ecrit="Les calendriers des chambres (recopie de Registre, marqueur registre:<id>) et les jetons d'invité "
+              "(création ; suppression seulement avec le jeton administrateur).",
+        regle=lambda: "ha" in ETAT and ETAT["ha"].relie(),
+        reglage="REGISTRE_HA_URL et REGISTRE_HA_TOKEN (utilisateur registre) ; REGISTRE_HA_TOKEN_ADMIN facultatif",
         essai=ha_essai)
     for nom, libelle, ecrit in (
             ("gazette", "Gazette", "Chaque changement de séjour (journal à préparer, à retirer)."),
@@ -419,7 +422,8 @@ def api_renvoyer(abonne: str, sejour_id: str):
 
 @app.post("/api/jetons/{jeton_id}/supprime")
 def api_jeton_supprime(jeton_id: int):
-    """Coché par l'hôte une fois le jeton supprimé à la main dans l'onglet Guest de HA."""
+    """Coché par l'hôte une fois le jeton supprimé à la main dans l'onglet Guest de HA (pas de jeton administrateur,
+    ou suppression automatique en échec)."""
     n = ETAT["base"].executer("UPDATE jetons SET etat = 'supprime', maj_le = ? WHERE id = ? AND etat = 'a_supprimer'",
                               (datetime.now(timezone.utc).isoformat(timespec="seconds"), jeton_id))
     if not n:

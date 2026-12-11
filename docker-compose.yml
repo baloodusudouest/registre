@@ -20,7 +20,8 @@ services:
       - REGISTRE_MAITRE_NOM=${REGISTRE_MAITRE_NOM:-}       # nom affiché du maître
       - REGISTRE_JETON_HA=${REGISTRE_JETON_HA:-}           # Home Assistant appelle /ha/… ; vide = porte fermée
       - REGISTRE_HA_URL=${REGISTRE_HA_URL:-}               # Registre appelle Home Assistant ; vide = aucun appel
-      - REGISTRE_HA_TOKEN=${REGISTRE_HA_TOKEN:-}           # jeton longue durée d'un utilisateur HA dédié
+      - REGISTRE_HA_TOKEN=${REGISTRE_HA_TOKEN:-}           # jeton longue durée de l'utilisateur HA « registre » (non administrateur)
+      - REGISTRE_HA_TOKEN_ADMIN=${REGISTRE_HA_TOKEN_ADMIN:-}   # facultatif : jeton administrateur, seulement pour supprimer les jetons d'invité
       # - REGISTRE_GAZETTE_URL=…                           # facultatif : sinon l'annuaire de l'Anneau
     volumes:
       - ${REGISTRE_DATA_DIR}:/data          # registre.db, chambres.json (posé à la main), copies de nuit

@@ -1,5 +1,24 @@
 # Journal des versions — Registre
 
+## 0.2.0 — 11 décembre 2026
+
+Client de Home Assistant recalé sur la sonde lancée contre le vrai HA (2026.12.2). **Jamais essayé sur la vraie
+installation** (seule la sonde l'a été).
+
+- Jetons d'invité créés avec un `custom_token` choisi par Registre (`registre-<id>-<arrivée>-<départ>`), gardé tel
+  quel par HA comme uid : plus de relecture de l'attribut `tokens` (incomplet pour un utilisateur non administrateur).
+  Réponse perdue : le nouvel essai reçoit HTTP 400 (custom_token déjà pris) et adopte le jeton, jamais de doublon.
+- Utilisateur inconnu de HA (`username` = nom affiché) : refus net, demande retirée, annonce gardée.
+- Nouvelle variable facultative `REGISTRE_HA_TOKEN_ADMIN` (jeton administrateur) : sert seulement à supprimer les
+  jetons d'invité (`ha_guest_mode/list_users` puis `ha_guest_mode/delete_token`, refusés au jeton non
+  administrateur). Le jeton à supprimer est retiré dans HA juste après la création du nouveau ; jeton déjà absent :
+  marqué supprimé. Sans elle : « Jetons à supprimer » dans À traiter, comme avant. Seuls les jetons créés par
+  Registre sont touchés.
+- `REGISTRE_HA_TOKEN` : jeton de l'utilisateur non administrateur `registre`, suffisant pour les calendriers et la
+  création des jetons.
+- `ErreurHA.statut` distingue un refus de HA (code HTTP) d'une panne réseau.
+- Faux HA des tests calé sur le rapport de la sonde ; tests du vrai client contre un petit serveur local.
+
 ## 0.1.0 — 9 décembre 2026
 
 Première tranche : le cœur des séjours et les écrans des hôtes. **Jamais essayé sur la vraie installation.**

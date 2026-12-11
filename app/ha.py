@@ -1,15 +1,22 @@
-"""Client de Home Assistant : la seule partie de Registre qui dépend de la sonde.
+"""Client de Home Assistant : la seule partie de Registre qui dépend du comportement réel de HA.
 
-⚠️ Écrit le 09/12/2026 AVANT la sonde contre le vrai HA (note du coffre « Registre — sonde de Home Assistant ») :
-chaque appel ci-dessous suit la documentation et le comportement attendu, et le faux HA des tests
-(`tests/faux_ha.py`) l'imite. Le rapport de la sonde dira s'il faut retoucher (uid gardé après modification ?
-custom_token gardé tel quel ? utilisateur non administrateur suffisant ?). Rien d'autre dans Registre n'en dépend.
+Recalé le 11/12/2026 sur la sonde lancée contre le vrai Home Assistant (2026.12.2, ha_guest_mode 1.28 ;
+note du coffre « Registre — sonde de Home Assistant ») :
 
-- calendrier : création par l'API REST (calendar.create_event, journée entière, fin exclusive) ; recherche par le
-  marqueur « registre:<id> » dans la description (GET /api/calendars/<entité>), jamais par le titre ;
-  modification et suppression par le websocket (calendar/event/update, calendar/event/delete) ;
-- jetons d'invité : ha_guest_mode.create_token (REST) puis relecture de l'attribut tokens de l'image du QR code ;
-  aucun service de suppression (onglet Guest de HA, à la main) ;
+- calendrier (jeton REGISTRE_HA_TOKEN, utilisateur NON administrateur : suffisant) :
+  création par l'API REST (calendar.create_event, journée entière, fin exclusive) ; recherche par le marqueur
+  « registre:<id> » dans la description (GET /api/calendars/<entité>), jamais par le titre ; modification et
+  suppression par le websocket (calendar/event/update garde l'uid ; calendar/event/delete d'un uid inconnu
+  répond « failed ») ;
+- jetons d'invité, création (même jeton non administrateur : suffisant) : ha_guest_mode.create_token (REST)
+  avec custom_token = identifiant choisi par Registre, gardé tel quel comme uid ; « username » est le NOM
+  AFFICHÉ d'un utilisateur existant de HA (sinon HTTP 400) ; un custom_token déjà pris répond aussi HTTP 400 ;
+- jetons d'invité, suppression (jeton REGISTRE_HA_TOKEN_ADMIN, administrateur, choix de Julien du 11/12/2026) :
+  ha_guest_mode/list_users (websocket) donne l'« id » entier de chaque jeton, ha_guest_mode/delete_token le
+  supprime (id inconnu : result false). Les deux sont refusés à un utilisateur non administrateur. Sans jeton
+  administrateur, les jetons restent « à supprimer » à la main dans l'onglet Guest ;
+- l'attribut « tokens » de l'image du QR code n'est pas complet pour un utilisateur non administrateur
+  (5 jetons vus sur 21) : Registre ne s'en sert plus pour retrouver ses jetons ;
 - REGISTRE_HA_URL vide : aucun appel (relie() faux).
 """
 from __future__ import annotations
@@ -22,23 +29,30 @@ from datetime import date
 
 from . import dates
 
-IMAGES_QR = ("image.ha_guest_mode_guest_qr_code", "image.guest_qr_code")
 DUREE_S = 15
 
 
 class ErreurHA(Exception):
-    pass
+    """Échec d'un appel. `statut` : code HTTP quand HA a répondu (400 = refus net), None sinon (réseau, délai)."""
+
+    def __init__(self, message: str, statut: int | None = None):
+        super().__init__(message)
+        self.statut = statut
 
 
 class HomeAssistant:
     """Le vrai client (REST + websocket). Les tests passent un faux qui a les mêmes méthodes."""
 
-    def __init__(self, url: str, jeton: str):
+    def __init__(self, url: str, jeton: str, jeton_admin: str = ""):
         self.url = (url or "").rstrip("/")
         self.jeton = jeton or ""
+        self.jeton_admin = jeton_admin or ""
 
     def relie(self) -> bool:
         return bool(self.url and self.jeton)
+
+    def peut_supprimer_jetons(self) -> bool:
+        return bool(self.url and self.jeton_admin)
 
     # ------------------------------------------------------------------ REST
     def _rest(self, methode: str, chemin: str, corps=None, params: dict | None = None):
@@ -51,19 +65,19 @@ class HomeAssistant:
             with urllib.request.urlopen(req, timeout=DUREE_S) as r:     # noqa: S310 — adresse de la stack
                 brut = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
-            raise ErreurHA(f"HTTP {exc.code} sur {chemin.split('?')[0]}") from exc
+            raise ErreurHA(f"HTTP {exc.code} sur {chemin.split('?')[0]}", statut=exc.code) from exc
         except OSError as exc:
             raise ErreurHA(f"Home Assistant injoignable ({exc.__class__.__name__})") from exc
         return json.loads(brut) if brut else None
 
-    def _ws(self, message: dict) -> dict:
+    def _ws(self, message: dict, jeton: str | None = None) -> dict:
         from websockets.sync.client import connect          # importé ici : inutile si HA n'est pas relié
         url = self.url.replace("http://", "ws://").replace("https://", "wss://") + "/api/websocket"
         try:
             with connect(url, open_timeout=DUREE_S, close_timeout=2) as ws:
                 if json.loads(ws.recv(timeout=DUREE_S)).get("type") != "auth_required":
                     raise ErreurHA("websocket : accueil inattendu")
-                ws.send(json.dumps({"type": "auth", "access_token": self.jeton}))
+                ws.send(json.dumps({"type": "auth", "access_token": jeton or self.jeton}))
                 if json.loads(ws.recv(timeout=DUREE_S)).get("type") != "auth_ok":
                     raise ErreurHA("websocket : jeton refusé")
                 ws.send(json.dumps({"id": 1, **message}))
@@ -73,7 +87,7 @@ class HomeAssistant:
                         if not rep.get("success"):
                             err = rep.get("error") or {}
                             raise ErreurHA(f"websocket {message['type']} : {err.get('code', '')} "
-                                           f"{err.get('message', '')}".strip())
+                                           f"{err.get('message', '')}".strip(), statut=400)
                         return rep
         except ErreurHA:
             raise
@@ -103,29 +117,53 @@ class HomeAssistant:
         self._ws({"type": "calendar/event/delete", "entity_id": calendrier, "uid": uid})
 
     # ------------------------------------------------------------------ jetons d'invité
-    def creer_jeton(self, utilisateur: str, nom: str, debut: str, fin: str, tableau: str) -> None:
-        corps = {"username": utilisateur, "token_name": nom, "start_date": debut, "expiration_date": fin}
+    def creer_jeton(self, utilisateur: str, nom: str, debut: str, fin: str, tableau: str, uid: str) -> None:
+        """uid : custom_token choisi par Registre (1 à 128 caractères [A-Za-z0-9_-]), gardé tel quel par HA."""
+        corps = {"username": utilisateur, "token_name": nom, "start_date": debut, "expiration_date": fin,
+                 "custom_token": uid}
         if tableau:
             corps["dashboard"] = tableau
         self._rest("POST", "/api/services/ha_guest_mode/create_token", corps)
 
-    def jetons(self) -> list[dict]:
-        for ent in IMAGES_QR:
-            try:
-                etat = self._rest("GET", f"/api/states/{ent}")
-            except ErreurHA:
-                continue
-            if isinstance(etat, dict):
-                return list((etat.get("attributes") or {}).get("tokens") or [])
-        raise ErreurHA("attribut tokens introuvable (ha_guest_mode installé ?)")
+    def _jetons_admin(self) -> list[dict]:
+        """Tous les jetons de ha_guest_mode, avec leur « id » entier (websocket, administrateur)."""
+        rep = self._ws({"type": "ha_guest_mode/list_users"}, jeton=self.jeton_admin)
+        sortie = []
+        for u in rep.get("result") or []:
+            for t in (u.get("tokens") or []) if isinstance(u, dict) else []:
+                if isinstance(t, dict):
+                    sortie.append(t)
+        return sortie
+
+    def jeton_existe(self, uid: str) -> bool | None:
+        """Vrai / faux si on peut le savoir (jeton administrateur), None sinon."""
+        if not self.peut_supprimer_jetons():
+            return None
+        return any(str(t.get("uid")) == uid for t in self._jetons_admin())
+
+    def supprimer_jeton(self, uid: str) -> bool:
+        """Supprime le jeton d'invité d'uid donné. Faux s'il n'existait déjà plus."""
+        if not self.peut_supprimer_jetons():
+            raise ErreurHA("aucun jeton administrateur (REGISTRE_HA_TOKEN_ADMIN) : suppression à la main")
+        cible = next((t for t in self._jetons_admin() if str(t.get("uid")) == uid), None)
+        if cible is None or not isinstance(cible.get("id"), int):
+            return False
+        rep = self._ws({"type": "ha_guest_mode/delete_token", "token_id": cible["id"]}, jeton=self.jeton_admin)
+        return rep.get("result") is True
 
     # ------------------------------------------------------------------ essai léger (écran Connexion)
     def essai(self) -> tuple[bool, str]:
         try:
             self._rest("GET", "/api/")
-            return True, "Home Assistant répond."
         except ErreurHA as exc:
             return False, str(exc)
+        if not self.jeton_admin:
+            return True, "Home Assistant répond. Pas de jeton administrateur : jetons d'invité à supprimer à la main."
+        try:
+            self._jetons_admin()
+        except ErreurHA as exc:
+            return False, f"Home Assistant répond, mais le jeton administrateur est refusé ({exc})."
+        return True, "Home Assistant répond ; le jeton administrateur peut supprimer les jetons d'invité."
 
 
 def evenement_du_marqueur(evenements: list[dict], marqueur: str) -> dict | None:

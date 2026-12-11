@@ -6,7 +6,10 @@ Variables d'installation seulement (les réglages d'usage vivent dans l'appli, �
 - REGISTRE_CODE_HOTE : code du compte hôte (≠ MAISON_PASSWORD ; vide = pas de compte hôte) ;
   REGISTRE_HOTE_NOM : nom affiché de l'hôte ; REGISTRE_MAITRE_NOM : nom affiché du maître ;
 - REGISTRE_JETON_HA : jeton des adresses /ha/… (Home Assistant appelle Registre ; vide = porte fermée) ;
-- REGISTRE_HA_URL, REGISTRE_HA_TOKEN : Registre appelle Home Assistant (vide = aucun appel) ;
+- REGISTRE_HA_URL, REGISTRE_HA_TOKEN : Registre appelle Home Assistant (vide = aucun appel) ; jeton d'un utilisateur
+  NON administrateur (« registre ») : calendriers et création des jetons d'invité ;
+- REGISTRE_HA_TOKEN_ADMIN : facultatif, jeton administrateur servant SEULEMENT à supprimer les jetons d'invité
+  (vide = jetons « à supprimer » à la main dans l'onglet Guest) ;
 - REGISTRE_GAZETTE_URL, REGISTRE_SILLAGE_URL, REGISTRE_CARNET_URL : facultatives (défaut : annuaire de l'Anneau) ;
 - REGISTRE_DATA (défaut /data), REGISTRE_PORT (défaut 8090).
 """
@@ -39,6 +42,7 @@ class Config:
     jeton_ha: str = ""
     ha_url: str = ""
     ha_token: str = ""
+    ha_token_admin: str = ""
     gazette_url: str = ""
     sillage_url: str = ""
     carnet_url: str = ""
@@ -64,6 +68,7 @@ def charger() -> Config:
         jeton_ha=_env("REGISTRE_JETON_HA"),
         ha_url=_env("REGISTRE_HA_URL"),
         ha_token=_env("REGISTRE_HA_TOKEN"),
+        ha_token_admin=_env("REGISTRE_HA_TOKEN_ADMIN"),
         gazette_url=_env("REGISTRE_GAZETTE_URL"),
         sillage_url=_env("REGISTRE_SILLAGE_URL"),
         carnet_url=_env("REGISTRE_CARNET_URL"),

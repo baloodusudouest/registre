@@ -4,32 +4,35 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
-## État (09/12/2026) — 0.1.0, tranche 1 sur le V1
+## État (11/12/2026) — 0.2.0, tranche 1 recalée sur la sonde
 
-Fait : cœur des séjours, dates, annonces garanties, calendrier et jetons de HA (contre un faux HA), adresses `/ha/…`,
-compte hôte, écrans Séjours, fiche, Nouveau séjour, À traiter, Connexion, Réglages. 57 tests (API sans réseau,
-écrans PC et iPhone).
+Fait : cœur des séjours, dates, annonces garanties, calendrier et jetons de HA, adresses `/ha/…`, compte hôte,
+écrans Séjours, fiche, Nouveau séjour, À traiter, Connexion, Réglages. Client de HA recalé sur la sonde du
+11/12/2026 (vrai HA 2026.12.2) : `custom_token`, utilisateur `registre` non administrateur pour tout sauf la
+suppression des jetons d'invité, faite avec `REGISTRE_HA_TOKEN_ADMIN` (choix de Julien du 11/12/2026). 63 tests sans
+réseau, plus les tests d'écran.
 
-**Jamais essayé sur la vraie installation** : rien. Le client de HA (`app/ha.py`) et le faux HA (`tests/faux_ha.py`)
-suivent la documentation, pas encore la sonde.
+**Jamais essayé sur la vraie installation** : l'appli elle-même (seule la sonde a tourné contre le vrai HA).
 
 ## Prochaines tranches (dans l'ordre)
 
-1. **Recaler sur la sonde** dès que son rapport arrive : uid gardé après modification, `custom_token`, utilisateur
-   non administrateur ; corriger `app/ha.py` et `tests/faux_ha.py` ensemble.
-2. **carnet** : recherche de personnes (assistant, `personne_id`), allergies / non aimés / plaisirs lus et écrits
+1. **carnet** : recherche de personnes (assistant, `personne_id`), allergies / non aimés / plaisirs lus et écrits
    (`POST /ha/aliments/modifier`, échec affiché, pas de file), lien Immich par `personne_id` ; aliments de la chambre
    dans `/ha/etat` (allergies et non aimés seulement : les plaisirs restent hors de HA).
-3. **Gazette et Sillage** : PDF approuvé relayé, page d'invité ; leurs routes `PUT /registre/sejours/{id}` (dans leurs dépôts).
-4. **Accès** : invitation (modèle et balises, wifi remplacé côté HA), porte-carte PDF avec le QR du jeton.
-5. **Reprise au premier démarrage** (séjours en cours et à venir lus dans HA, marqueur écrit, jetons rattachés,
+2. **Gazette et Sillage** : PDF approuvé relayé, page d'invité ; leurs routes `PUT /registre/sejours/{id}` (dans leurs dépôts).
+3. **Accès** : invitation (modèle et balises, wifi remplacé côté HA), porte-carte PDF avec le QR du jeton.
+4. **Reprise au premier démarrage** (séjours en cours et à venir lus dans HA, marqueur écrit, jetons rattachés,
    aucune annonce, « Invités à rattacher », profils de HA non perdus), comparaison du miroir chaque nuit (02:30).
-6. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
+   Les jetons déjà présents n'ont pas l'uid de Registre : les rattacher par `list_users` (jeton administrateur).
+5. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
 
 ## Pièges
 
 - Un seul worker uvicorn (tâches de fond et verrous en mémoire).
 - `maison.py` et `$lib/services/` sont des copies signées du socle : ne pas les retoucher ici.
-- Les jetons : une ligne `demande` est écrite AVANT `create_token` ; sans elle, un HA lent à montrer le jeton
-  ferait créer un doublon au tour suivant (trouvé par le test `test_jeton_lent_a_apparaitre_et_pas_de_doublon`).
+- Les jetons : une ligne `demande` (avec son `custom_token`) est écrite AVANT `create_token` ; une réponse perdue
+  donne HTTP 400 à l'essai suivant (custom_token déjà pris) et le jeton est adopté (`test_reponse_perdue_jamais_de_doublon`).
+- `username` de `create_token` = NOM AFFICHÉ d'un utilisateur existant de HA, sinon HTTP 400 (piège de la sonde 1.0.0).
+- `list_users` et `delete_token` refusent un jeton non administrateur ; l'attribut `tokens` de l'image du QR est
+  incomplet pour lui (5 jetons vus sur 21) : ne jamais s'en servir pour retrouver un jeton.
 - Les chambres viennent de `/data/chambres.json` : jamais de vrai nom de chambre ni de tableau dans ce dépôt.

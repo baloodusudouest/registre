@@ -121,6 +121,7 @@ def test_health_sans_nombres_sans_session(client, maison_essai, monkeypatch):
 
 def test_a_traiter_et_jetons(maitre, maison_essai):
     reg, ann = maison_essai["registre"], maison_essai["annonces"]
+    maison_essai["ha"].admin = False          # pas de REGISTRE_HA_TOKEN_ADMIN : suppression à la main
     s = reg.creer("bleue", "2027-03-12", "2027-03-14", INV, "maitre")
     ann.tour()
     reg.annuler(s["id"], "maitre")

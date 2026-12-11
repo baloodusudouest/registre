@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from . import dates
 from .base import Base, id_court
 from .chambres import Chambres
-from .ha import evenement_du_marqueur, jour_evenement
+from .ha import ErreurHA, evenement_du_marqueur, jour_evenement
 
 FENETRE_JOURS = 400        # recherche d'un évènement par son marqueur : ±400 jours autour du séjour
 
@@ -79,22 +79,23 @@ class AbonneCalendrier:
 
 
 class AbonneJetons:
-    """Un jeton par séjour, couvrant exactement arrivée → départ.
+    """Un jeton par séjour, couvrant exactement arrivée → départ (recalé sur la sonde du 11/12/2026).
 
-    - séjour réservé ou en cours : s'il n'y a pas de jeton actif sur exactement ces dates, on en crée un
-      (après avoir vérifié dans HA qu'il n'existe pas déjà : un essai précédent a pu le créer sans relire son uid),
-      puis les autres jetons actifs du séjour passent « à supprimer » (l'invité garde son accès jusque-là) ;
-    - séjour annulé, ou terminé avant la fin de son jeton : jetons actifs « à supprimer ».
-    La suppression se fait à la main dans l'onglet Guest de HA (aucun service de suppression).
+    - séjour réservé ou en cours : s'il n'y a pas de jeton actif sur exactement ces dates, on en crée un avec un
+      custom_token choisi par Registre (« registre-<id>-<arrivée>-<départ> »), gardé tel quel par HA comme uid :
+      plus besoin de relire l'attribut tokens. La demande est notée AVANT l'appel ; si la réponse s'est perdue,
+      le nouvel essai reçoit HTTP 400 (custom_token déjà pris) et le jeton est adopté, jamais créé deux fois ;
+    - un nouveau jeton actif fait passer les autres jetons du séjour « à supprimer » (l'invité garde son accès
+      jusque-là) ; séjour annulé, ou terminé avant la fin de son jeton : jetons « à supprimer » ;
+    - avec un jeton administrateur (REGISTRE_HA_TOKEN_ADMIN), les jetons « à supprimer » sont supprimés dans HA
+      tout de suite ; sans lui, ils restent dans « À traiter » pour l'onglet Guest de HA.
     """
     nom = "jetons"
     libelle = "Jetons d'invité (Home Assistant)"
-    ESSAIS_RELECTURE = 3
 
     def __init__(self, ha, chambres: Chambres, base: Base, dormir=None, horloge=None):
-        import time
         self.ha, self.chambres, self.base = ha, chambres, base
-        self.dormir = dormir or time.sleep
+        self.dormir = dormir           # gardé pour les anciens appels ; plus de relecture depuis la 0.2.0
         self.horloge = horloge
 
     def relie(self) -> bool:
@@ -105,10 +106,27 @@ class AbonneJetons:
         a, d = dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"])
         return f"{chambre_nom} {dates.libelle_periode(a, d)} {id_court(annonce['id'])}"
 
+    @staticmethod
+    def uid_jeton(annonce: dict) -> str:
+        """custom_token du jeton : [A-Za-z0-9_-], 53 caractères (l'id est un ULID en Crockford)."""
+        a, d = dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"])
+        return f"registre-{annonce['id']}-{a:%Y%m%d}-{d:%Y%m%d}"
+
     def _a_supprimer(self, sejour_id: str, sauf_id: int | None = None) -> None:
         maintenant = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.base.executer("UPDATE jetons SET etat = 'a_supprimer', maj_le = ? WHERE sejour_id = ? "
                            "AND etat IN ('actif', 'demande') AND id != ?", (maintenant, sejour_id, sauf_id or -1))
+
+    def _supprimer_dans_ha(self, sejour_id: str) -> None:
+        """Jetons « à supprimer » du séjour : supprimés dans HA si un jeton administrateur est réglé."""
+        if not self.ha.peut_supprimer_jetons():
+            return
+        for j in self.base.lignes("SELECT * FROM jetons WHERE sejour_id = ? AND etat = 'a_supprimer'", (sejour_id,)):
+            existait = self.ha.supprimer_jeton(j["uid"]) if j["uid"] else False
+            self.base.executer("UPDATE jetons SET etat = 'supprime', maj_le = ? WHERE id = ?",
+                               (datetime.now(timezone.utc).isoformat(timespec="seconds"), j["id"]))
+            _journal(self.base, "jetons", "jeton supprimé" if existait else "jeton déjà absent de HA",
+                     sejour_id, j["nom_jeton"])
 
     def livrer(self, annonce: dict) -> int:
         sid = annonce["id"]
@@ -120,6 +138,7 @@ class AbonneJetons:
                 # terminé : un jeton qui court encore après aujourd'hui est à supprimer ; sinon il expire seul
                 self.base.executer("UPDATE jetons SET etat = 'a_supprimer' WHERE sejour_id = ? AND etat = 'actif' "
                                    "AND fin > ?", (sid, auj))
+            self._supprimer_dans_ha(sid)
             return annonce["version"]
         ch = self.chambres.get(annonce["chambre"])
         if not ch or not ch.tableau:
@@ -128,52 +147,39 @@ class AbonneJetons:
                               "AND uid != ''", (sid, annonce["arrivee"], annonce["depart"]))
         if bon:
             self._a_supprimer(sid, bon["id"])
+            self._supprimer_dans_ha(sid)
             return annonce["version"]
-        nom = self.nom_jeton(ch.nom, annonce)
+        nom, uid = self.nom_jeton(ch.nom, annonce), self.uid_jeton(annonce)
         maintenant = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        demande = self.base.ligne("SELECT * FROM jetons WHERE sejour_id = ? AND nom_jeton = ? AND etat = 'demande'",
-                                  (sid, nom))
-        trouve = self._chercher(nom)
-        if trouve is None and demande is None:
-            # la demande est notée AVANT l'appel : si HA tarde à montrer le jeton, on ne le recrée jamais
+        demande = self.base.ligne("SELECT * FROM jetons WHERE sejour_id = ? AND uid = ? AND etat = 'demande'",
+                                  (sid, uid))
+        deja_essaye = demande is not None
+        if demande is None:
+            # la demande est notée AVANT l'appel : une réponse perdue ne fait jamais créer un second jeton
             with self.base.transaction() as cx:
                 cur = cx.execute("INSERT INTO jetons (sejour_id, uid, nom_jeton, debut, fin, etat, cree_le, maj_le) "
-                                 "VALUES (?, '', ?, ?, ?, 'demande', ?, ?)",
-                                 (sid, nom, annonce["arrivee"], annonce["depart"], maintenant, maintenant))
+                                 "VALUES (?, ?, ?, ?, ?, 'demande', ?, ?)",
+                                 (sid, uid, nom, annonce["arrivee"], annonce["depart"], maintenant, maintenant))
                 demande = {"id": cur.lastrowid}
-            debut, fin = dates.periode_jeton(dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"]))
-            try:
-                self.ha.creer_jeton(ch.utilisateur_jeton or f"Invités {ch.nom}", nom, debut, fin, ch.tableau)
-            except Exception:
-                # refus net de HA (rien n'a été créé) : la demande est retirée, on réessaiera
+        debut, fin = dates.periode_jeton(dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"]))
+        try:
+            self.ha.creer_jeton(ch.utilisateur_jeton or f"Invités {ch.nom}", nom, debut, fin, ch.tableau, uid)
+            _journal(self.base, "jetons", "jeton créé", sid, nom)
+        except ErreurHA as exc:
+            if exc.statut is None:
+                raise                          # réseau ou délai : on ne sait pas, la demande reste, on réessaiera
+            existe = self.ha.jeton_existe(uid) if deja_essaye else False
+            if existe is False:
+                # refus net (utilisateur inconnu, tableau…) : rien n'a été créé, la demande est retirée
                 self.base.executer("DELETE FROM jetons WHERE id = ?", (demande["id"],))
                 raise
-            _journal(self.base, "jetons", "jeton demandé", sid, nom)
-            for _ in range(self.ESSAIS_RELECTURE):
-                self.dormir(5)
-                trouve = self._chercher(nom)
-                if trouve is not None:
-                    break
-        if trouve is None:
-            raise RuntimeError(f"jeton « {nom} » demandé mais pas encore visible dans l'attribut tokens")
-        uid = str(trouve.get("uid") or trouve.get("token") or trouve.get("id") or "")
-        if not uid:
-            raise RuntimeError(f"jeton « {nom} » sans uid lisible dans l'attribut tokens")
+            # HTTP 400 après une réponse perdue : custom_token déjà pris, donc le jeton existe (vérifié si possible)
+            _journal(self.base, "jetons", "jeton déjà créé, adopté" + ("" if existe else " (non vérifié)"), sid, nom)
         with self.base.transaction() as cx:
-            if demande:
-                cx.execute("UPDATE jetons SET uid = ?, etat = 'actif', maj_le = ? WHERE id = ?",
-                           (uid, maintenant, demande["id"]))
-                garde = demande["id"]
-            else:
-                cur = cx.execute("INSERT INTO jetons (sejour_id, uid, nom_jeton, debut, fin, etat, cree_le, maj_le) "
-                                 "VALUES (?, ?, ?, ?, ?, 'actif', ?, ?)",
-                                 (sid, uid, nom, annonce["arrivee"], annonce["depart"], maintenant, maintenant))
-                garde = cur.lastrowid
-            self._a_supprimer(sid, garde)
+            cx.execute("UPDATE jetons SET etat = 'actif', maj_le = ? WHERE id = ?", (maintenant, demande["id"]))
+        self._a_supprimer(sid, demande["id"])
+        self._supprimer_dans_ha(sid)
         return annonce["version"]
-
-    def _chercher(self, nom: str) -> dict | None:
-        return next((t for t in self.ha.jetons() if isinstance(t, dict) and t.get("token_name") == nom), None)
 
 
 class AbonneAppli:
