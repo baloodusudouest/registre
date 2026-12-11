@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.config import Config
 from tests.faux_abonne import FauxAbonne
+from tests.faux_carnet import FauxCarnet
 from tests.faux_ha import FauxHA
 
 MDP = "mot-de-passe-commun-essai"
@@ -48,12 +49,13 @@ def _assembler(tmp_path, lecture_seule=False, code=CODE):
     ha = FauxHA()
     applis = [FauxAbonne("gazette"), FauxAbonne("sillage"), FauxAbonne("carnet")]
     horloge = Horloge()
+    carnet = FauxCarnet()
     main.ETAT.clear()
     main.ETAT["sans_boucles"] = True
-    main.assembler(cfg, ha=ha, abonnes_applis=applis, horloge=horloge)
+    main.assembler(cfg, ha=ha, abonnes_applis=applis, horloge=horloge, carnet=carnet)
     main.ETAT["abonnes"]["jetons"].dormir = lambda s: None
     main.ETAT["sans_boucles"] = True
-    return {"cfg": cfg, "ha": ha, "applis": {a.nom: a for a in applis}, "horloge": horloge,
+    return {"cfg": cfg, "ha": ha, "carnet": carnet, "applis": {a.nom: a for a in applis}, "horloge": horloge,
             "registre": main.ETAT["registre"], "annonces": main.ETAT["annonces"]}
 
 

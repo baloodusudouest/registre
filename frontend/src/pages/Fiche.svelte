@@ -7,6 +7,8 @@
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { periode, quand, ETATS, QUOI, noms } from '$lib/format.js'
+  import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
+  import Aliments from '$lib/components/Aliments.svelte'
 
   let { id, session, onchange = () => {} } = $props()
 
@@ -19,6 +21,8 @@
   let depart = $state('')
   let invites = $state([])
   let album = $state('')
+  let personnes = $state([])
+  let alimentation = $state(null)        // [{nom, personne_id, etat, aliments, a_jour}] lu chez carnet
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
 
@@ -26,12 +30,24 @@
     try {
       s = await api.get('/api/sejours/' + encodeURIComponent(id))
       erreur = ''
+      lireAliments()
     } catch (err) {
       erreur = err.message
     }
   }
 
+  async function lireAliments() {
+    try {
+      alimentation = (await api.get(`/api/sejours/${encodeURIComponent(id)}/aliments`)).invites
+    } catch {
+      alimentation = []
+    }
+  }
+
   function ouvrir(m) {
+    if (m === 'invites' && !personnes.length) {
+      api.get('/api/personnes').then((r) => (personnes = r.personnes)).catch(() => {})
+    }
     message = ''
     mode = m
     arrivee = s.arrivee
@@ -48,6 +64,7 @@
       mode = ''
       message = reussite
       onchange()
+      if (chemin === 'invites') lireAliments()
     } catch (err) {
       message = err.message
     }
@@ -159,9 +176,7 @@
       {#if mode === 'invites'}
         <form class="flex flex-col gap-3" onsubmit={enregistrerInvites}>
           {#each invites as inv, i}
-            <label class="flex flex-col gap-1 text-sm">Invité {i + 1}
-              <input bind:value={inv.nom} maxlength="80" class="h-10 rounded-lg border border-input bg-transparent px-3" />
-            </label>
+            <ChoixPersonne bind:invite={invites[i]} {personnes} libelle={`Invité ${i + 1}`} id={String(i)} />
           {/each}
           {#if invites.length < 4}
             <button type="button" class="self-start text-sm text-primary" onclick={() => (invites = [...invites, { nom: '', personne_id: '' }])}>
@@ -173,17 +188,25 @@
           </div>
         </form>
       {:else}
-        <ul class="flex flex-col gap-2">
-          {#each s.invites as inv}
-            <li class="flex items-baseline justify-between gap-2">
-              <span class="font-medium">{inv.nom}</span>
-              <span class="text-xs text-muted-foreground">
-                {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
-              </span>
+        <ul class="flex flex-col gap-4">
+          {#each s.invites as inv, i}
+            <li>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="font-medium">{inv.nom}</span>
+                <span class="text-xs text-muted-foreground">
+                  {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
+                </span>
+              </div>
+              {#if alimentation === null}
+                <p class="mt-1 text-xs text-muted-foreground">Lecture de l'alimentation…</p>
+              {:else if alimentation[i]}
+                {#key alimentation[i]}
+                  <Aliments invite={alimentation[i]} modifiable={!fini} />
+                {/key}
+              {/if}
             </li>
           {/each}
         </ul>
-        <p class="mt-3 text-xs text-muted-foreground">Allergies et aliments : bientôt lus dans carnet.</p>
         {#if !fini}
           <Button class="mt-4" variant="outline" onclick={() => ouvrir('invites')}>Modifier les invités</Button>
         {/if}

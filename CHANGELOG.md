@@ -1,5 +1,24 @@
 # Journal des versions — Registre
 
+## 0.3.0 — 11 décembre 2026
+
+Tranche carnet (demande carnet 3.10 ou plus récent). **Jamais essayé sur la vraie installation.**
+
+- **Nouveau séjour** et **Modifier les invités** : chaque invité se choisit dans la liste des personnes de carnet
+  pendant la frappe (`personne_id` gardé, « Relié à carnet »), ou reste un nom libre (« allergies non vérifiées »).
+  carnet muet : la saisie libre reste possible.
+- **Fiche d'un séjour, bloc Invités** : allergies et intolérances (en rouge), aliments non aimés, plaisirs coupables
+  et note d'hôte de chaque invité, lus chez carnet. Ajout et retrait écrits directement chez carnet (pas de file, un
+  échec s'affiche tout de suite) ; retirer une allergie ou une intolérance demande une confirmation. Permis au compte
+  hôte ; refusé en lecture seule.
+- **Pour Home Assistant** (`/ha/etat`) : par chambre, `aliments` = allergies, intolérances et non aimés réunis des
+  invités affichés, avec `statut` (« connu », « non_verifie » dès qu'un invité n'a pas de fiche ou n'a jamais été
+  vérifié, « vide ») et `a_jour` (faux si carnet se tait : dernière valeur connue). **Jamais les plaisirs ni la note
+  d'hôte.** Chaque invité porte sa personne d'Immich (`immich_id`).
+- carnet lu par ses adresses `/registre/…` au jeton commun (choix de Julien du 11/12/2026) ; réponses gardées
+  quelques minutes, une minute de pause après une panne pour ne pas ralentir Home Assistant.
+- Journal des écritures : « alimentation modifiée par <rôle> », jamais le contenu ni le nom.
+
 ## 0.2.0 — 11 décembre 2026
 
 Client de Home Assistant recalé sur la sonde lancée contre le vrai HA (2026.12.2). **Jamais essayé sur la vraie

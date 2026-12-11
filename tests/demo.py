@@ -12,6 +12,7 @@ from app import dates, main
 from app.config import Config
 from tests.faux_abonne import FauxAbonne
 from tests.faux_ha import FauxHA
+from tests.faux_carnet import FauxCarnet
 
 MDP = "mot-de-passe-demo"
 CODE = "code-demo-hote"
@@ -31,7 +32,16 @@ def preparer(dossier: Path) -> None:
     main.ETAT.clear()
     main.ETAT["sans_boucles"] = True
     applis = [FauxAbonne("gazette"), FauxAbonne("sillage"), FauxAbonne("carnet", relie=False)]
-    main.assembler(cfg, ha=FauxHA(), abonnes_applis=applis)
+    fc = FauxCarnet()
+    fc.gens = {"p1": {"nom": "Camille Ferrand", "prenom": "Camille", "immich_id": "im-1"},
+               "p2": {"nom": "Hugo Ferrand", "prenom": "Hugo", "immich_id": "im-2"},
+               "p4": {"nom": "Maximilien de La Tour-Aubert", "prenom": "Maximilien", "immich_id": ""},
+               "p5": {"nom": "Nora Vidal", "prenom": "Nora", "immich_id": "im-5"}}
+    fc.alim = {"p1": {"allergies": ["fruits à coque"], "intolerances": ["lactose"], "non_aimes": ["coriandre"],
+                      "plaisirs": ["bonbons acidulés"], "note": "thé le matin", "aucune": False},
+               "p2": {"allergies": [], "intolerances": [], "non_aimes": [], "plaisirs": [], "note": "",
+                      "aucune": True}}
+    main.assembler(cfg, ha=FauxHA(), abonnes_applis=applis, carnet=fc)
     main.ETAT["abonnes"]["jetons"].dormir = lambda s: None
     reg = main.ETAT["registre"]
     if reg.liste():

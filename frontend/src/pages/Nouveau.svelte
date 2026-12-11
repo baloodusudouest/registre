@@ -2,10 +2,12 @@
   // Nouveau séjour : assistant en deux étapes, comme la carte de Home Assistant.
   // 1. chambre, dates, personne 1 ; 2. personne 2 facultative (mêmes dates ou autres → un séjour sur l'autre lit).
   // Refus si la chambre n'a pas de lit libre (jamais d'écrasement) : le message de Registre s'affiche tel quel.
+  // Invités choisis dans carnet (personne_id) ou nom libre (allergies alors « non vérifiées »).
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
   import { ajouter, periode } from '$lib/format.js'
 
   let chambres = $state([])
@@ -14,9 +16,11 @@
   let chambre = $state('')
   let arrivee = $state('')
   let depart = $state('')
-  let nom1 = $state('')
+  let inv1 = $state({ nom: '', personne_id: '' })
+  let personnes = $state([])
+  let avisCarnet = $state('')
   let seconde = $state('non')       // 'non' | 'memes' | 'autres'
-  let nom2 = $state('')
+  let inv2 = $state({ nom: '', personne_id: '' })
   let arrivee2 = $state('')
   let depart2 = $state('')
   let erreur = $state('')
@@ -37,7 +41,16 @@
     } catch (err) {
       erreur = err.message
     }
+    try {
+      const r = await api.get('/api/personnes')
+      personnes = r.personnes
+      avisCarnet = r.erreur
+    } catch (err) {
+      avisCarnet = err.message
+    }
   })
+
+  const propre = (inv) => ({ nom: inv.nom.trim(), personne_id: inv.personne_id })
 
   function suivant(e) {
     e.preventDefault()
@@ -53,14 +66,14 @@
     attente = true
     erreur = ''
     try {
-      const premier = cree ? { id: cree } : await api.post('/api/sejours', { chambre, arrivee, depart, invites: [{ nom: nom1 }] })
-      if (seconde !== 'non' && nom2.trim()) {
+      const premier = cree ? { id: cree } : await api.post('/api/sejours', { chambre, arrivee, depart, invites: [propre(inv1)] })
+      if (seconde !== 'non' && inv2.nom.trim()) {
         const [a2, d2] = seconde === 'memes' ? [arrivee, depart] : [arrivee2, depart2]
         try {
-          await api.post('/api/sejours', { chambre, arrivee: a2, depart: d2, invites: [{ nom: nom2 }] })
+          await api.post('/api/sejours', { chambre, arrivee: a2, depart: d2, invites: [propre(inv2)] })
         } catch (err) {
           cree = premier.id
-          erreur = `Le séjour de ${nom1} est créé, pas celui de ${nom2} : ${err.message}`
+          erreur = `Le séjour de ${inv1.nom} est créé, pas celui de ${inv2.nom} : ${err.message}`
           attente = false
           return
         }
@@ -95,27 +108,24 @@
           <input type="date" bind:value={depart} min={arrivee} required class={champ} />
         </label>
       </div>
-      <label class="flex flex-col gap-1 text-sm">Premier invité
-        <input bind:value={nom1} maxlength="80" required autocomplete="off" class={champ} placeholder="Prénom Nom" />
-      </label>
+      <ChoixPersonne bind:invite={inv1} {personnes} libelle="Premier invité" requis id="1" />
+      {#if avisCarnet}<p class="text-xs text-muted-foreground">{avisCarnet}</p>{/if}
       {#if erreur}<p class="text-sm text-destructive" role="alert">{erreur}</p>{/if}
       <Button type="submit" size="lg" disabled={!chambres.length}>Continuer</Button>
     </form>
   {:else}
     <form class="flex flex-col gap-4" onsubmit={creer}>
-      <p class="text-sm text-muted-foreground">Étape 2 sur 2 : {nom1}, {ch?.nom}, {periode(arrivee, depart)}.</p>
+      <p class="text-sm text-muted-foreground">Étape 2 sur 2 : {inv1.nom}, {ch?.nom}, {periode(arrivee, depart)}.</p>
       <fieldset class="flex flex-col gap-2 text-sm">
         <legend class="mb-1">Un deuxième invité ?</legend>
-        <label class="flex items-center gap-2"><input type="radio" bind:group={seconde} value="non" /> Non, {nom1} seul</label>
+        <label class="flex items-center gap-2"><input type="radio" bind:group={seconde} value="non" /> Non, {inv1.nom} seul</label>
         {#if ch && ch.lits > 1}
           <label class="flex items-center gap-2"><input type="radio" bind:group={seconde} value="memes" /> Oui, aux mêmes dates</label>
           <label class="flex items-center gap-2"><input type="radio" bind:group={seconde} value="autres" /> Oui, à d'autres dates</label>
         {/if}
       </fieldset>
       {#if seconde !== 'non'}
-        <label class="flex flex-col gap-1 text-sm">Deuxième invité
-          <input bind:value={nom2} maxlength="80" required autocomplete="off" class={champ} />
-        </label>
+        <ChoixPersonne bind:invite={inv2} {personnes} libelle="Deuxième invité" requis id="2" />
         {#if seconde === 'autres'}
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="flex flex-col gap-1 text-sm">Arrivée

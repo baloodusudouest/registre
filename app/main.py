@@ -2,7 +2,8 @@
 
 Routes
 - public : /health, /api/session, /api/connexion, /api/deconnexion ;
-- session (maître ou hôte) : /api/chambres, /api/sejours…, /api/a-traiter, /api/envois…, /api/jetons… ;
+- session (maître ou hôte) : /api/chambres, /api/sejours…, /api/a-traiter, /api/envois…, /api/jetons…,
+  /api/personnes, /api/sejours/{id}/aliments, /api/personnes/{personne_id}/aliments (carnet ≥ 3.10) ;
 - maître seulement : Réglages (/api/reglages PUT, /api/restaurer), /api/journal, /api/terminer-tous,
   /api/chambres/recharger ;
 - Home Assistant (REGISTRE_JETON_HA) : /ha/etat, /ha/sejours… ;
@@ -24,6 +25,7 @@ from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
 from .annonces import Annonces
 from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
 from .base import Base
+from .carnet import Carnet, ErreurCarnet, aliments_de_chambre, nettoyer_listes
 from .chambres import Chambres
 from .config import APPLI, Config, charger
 from .ha import HomeAssistant
@@ -55,18 +57,20 @@ def _lire_generation(cfg: Config, nom: str = "session_generation") -> int:
         return 0
 
 
-def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None) -> None:
+def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=None) -> None:
     """Construit tout l'état de l'appli. Les tests passent un faux HA et de faux abonnés."""
     cfg.data.mkdir(parents=True, exist_ok=True)
     base = Base(cfg.data / "registre.db")
     chambres = Chambres(cfg.data / "chambres.json")
     ha = ha if ha is not None else HomeAssistant(cfg.ha_url, cfg.ha_token, cfg.ha_token_admin)
+    annuaire = maison.Annuaire() if (abonnes_applis is None or carnet is None) else None
+
+    def adresse(var: str, nom: str):
+        return lambda: var or annuaire.adresse(nom)
+
+    if carnet is None:
+        carnet = Carnet(adresse(cfg.carnet_url, "carnet"), maison.jeton_a_envoyer)
     if abonnes_applis is None:
-        annuaire = maison.Annuaire()
-
-        def adresse(var: str, nom: str):
-            return lambda: var or annuaire.adresse(nom)
-
         abonnes_applis = [
             AbonneAppli("gazette", "Gazette", adresse(cfg.gazette_url, "Gazette"), maison.jeton_a_envoyer),
             AbonneAppli("sillage", "Sillage", adresse(cfg.sillage_url, "Sillage"), maison.jeton_a_envoyer),
@@ -77,7 +81,7 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None) -> None:
     annonces = Annonces(base, abonnes, lecture_seule=lambda: cfg.lecture_seule)
     registre = Registre(base, chambres, annonces, horloge=horloge)
     annonces.registre = registre
-    ETAT.update(cfg=cfg, base=base, chambres=chambres, ha=ha, annonces=annonces, registre=registre,
+    ETAT.update(cfg=cfg, base=base, chambres=chambres, ha=ha, carnet=carnet, annonces=annonces, registre=registre,
                 abonnes={a.nom: a for a in abonnes},
                 sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
                 hote=SessionsHote(cfg.code_hote, _lire_generation(cfg, "hote_generation")),
@@ -206,12 +210,15 @@ def _declarer_services() -> None:
         regle=lambda: "ha" in ETAT and ETAT["ha"].relie(),
         reglage="REGISTRE_HA_URL et REGISTRE_HA_TOKEN (utilisateur registre) ; REGISTRE_HA_TOKEN_ADMIN facultatif",
         essai=ha_essai)
+    lus = {"carnet": "Les personnes proposées pour un séjour et l'alimentation des invités (allergies, intolérances, "
+                     "non aimés, plaisirs, note d'hôte) : /registre/… (carnet 3.10 ou plus récent)."}
     for nom, libelle, ecrit in (
             ("gazette", "Gazette", "Chaque changement de séjour (journal à préparer, à retirer)."),
             ("sillage", "Sillage", "Chaque changement de séjour (page d'invité de la chambre)."),
-            ("carnet", "carnet", "Chaque changement de séjour (séjours de chaque invité).")):
+            ("carnet", "carnet", "Chaque changement de séjour (séjours de chaque invité) et l'alimentation modifiée "
+                                 "dans la fiche d'un séjour (ajouts et retraits, écrits tout de suite).")):
         SERVICES.ajouter(nom, libelle, genre="maison", cible=nom,
-                         lit="Rien pour l'instant (accusés de réception seulement).", ecrit=ecrit,
+                         lit=lus.get(nom, "Rien pour l'instant (accusés de réception seulement)."), ecrit=ecrit,
                          regle=(lambda n: lambda: "abonnes" in ETAT and ETAT["abonnes"][n].relie())(nom),
                          reglage="MAISON_JETON", essai=appli_essai(nom))
 
@@ -360,6 +367,66 @@ def api_annuler(request: Request, sejour_id: str):
     return _fiche(sejour_id)
 
 
+# ================================================================ personnes et alimentation (carnet ≥ 3.10)
+
+@app.get("/api/personnes")
+def api_personnes():
+    """Personnes proposées par carnet pour un séjour ; carnet muet : liste vide et message (nom libre toujours permis)."""
+    cn = ETAT["carnet"]
+    if not cn.relie():
+        return {"personnes": [], "erreur": "carnet n'est pas relié : saisis le nom à la main."}
+    try:
+        return {"personnes": cn.personnes(), "erreur": ""}
+    except ErreurCarnet as exc:
+        return {"personnes": cn.personnes_connues(), "erreur": str(exc)}
+
+
+@app.get("/api/sejours/{sejour_id}/aliments")
+def api_aliments_sejour(sejour_id: str):
+    """L'alimentation de chaque invité du séjour, lue chez carnet (plaisirs et note d'hôte compris : ils ne quittent
+    jamais Registre vers HA)."""
+    s = ETAT["registre"].sejour(sejour_id)
+    cn = ETAT["carnet"]
+    sortie = []
+    for inv in s["invites"]:
+        ligne = {"nom": inv["nom"], "personne_id": inv["personne_id"], "aliments": None, "a_jour": False,
+                 "etat": "sans_fiche"}
+        if inv["personne_id"]:
+            if not cn.relie():
+                ligne["etat"] = "pas_relie"
+            else:
+                fiche, a_jour = cn.aliments(inv["personne_id"])
+                ligne.update(aliments=fiche, a_jour=a_jour, etat="lu" if fiche is not None else "injoignable")
+        sortie.append(ligne)
+    return {"invites": sortie}
+
+
+@app.post("/api/personnes/{personne_id}/aliments")
+def api_modifier_aliments(request: Request, personne_id: str, corps: dict = Body(...)):
+    """Ajouts et retraits écrits directement chez carnet (pas de file) ; un échec s'affiche tout de suite."""
+    cfg = ETAT["cfg"]
+    if cfg.lecture_seule:
+        raise HTTPException(409, "Registre est en lecture seule : rien n'est écrit chez carnet.")
+    ajouts, retraits = nettoyer_listes(corps.get("ajouts")), nettoyer_listes(corps.get("retraits"))
+    if not ajouts and not retraits:
+        raise HTTPException(400, "Rien à ajouter ni à retirer.")
+    try:
+        fiche = ETAT["carnet"].modifier(personne_id, ajouts, retraits, confirme=corps.get("confirme") is True)
+    except ErreurCarnet as exc:
+        _noter_ecriture("carnet", "alimentation non modifiée", str(exc), ok=False)
+        raise HTTPException(502 if exc.statut is None or exc.statut >= 500 else exc.statut, str(exc)) from exc
+    _noter_ecriture("carnet", f"alimentation modifiée par {auteur(request)}", "", ok=True)
+    return {"aliments": fiche}
+
+
+def _noter_ecriture(service: str, quoi: str, detail: str, ok: bool) -> None:
+    """Journal des écritures : jamais le contenu (allergies) ni le nom de la personne."""
+    ETAT["base"].executer("INSERT INTO journal_ecritures (quand, service, quoi, sejour_id, detail, ok) "
+                          "VALUES (?, ?, ?, ?, ?, ?)",
+                          (datetime.now(timezone.utc).isoformat(timespec="seconds"), service, quoi, "",
+                           detail[:300], int(ok)))
+
+
 @app.post("/api/sejours/{sejour_id}/terminer")
 def api_terminer(request: Request, sejour_id: str):
     ETAT["registre"].terminer(sejour_id, auteur(request))
@@ -441,7 +508,25 @@ def api_journal():
 @app.get("/ha/etat")
 def ha_etat(request: Request):
     exiger_jeton_ha(request)
-    return {"version": __version__, **ETAT["registre"].etat_maison(), "a_traiter": _nombre_a_traiter()}
+    etat = ETAT["registre"].etat_maison()
+    _completer_pour_ha(etat)
+    return {"version": __version__, **etat, "a_traiter": _nombre_a_traiter()}
+
+
+def _completer_pour_ha(etat: dict) -> None:
+    """Allergies, intolérances et non aimés des invités affichés de chaque chambre (lus chez carnet), et la personne
+    d'Immich de chaque invité. Jamais les plaisirs ni la note d'hôte (avenant du 09/12/2026, point 2)."""
+    cn = ETAT.get("carnet")
+    immich = {p["personne_id"]: p.get("immich_id") or "" for p in (cn.personnes_connues() if cn else [])}
+    if cn is not None and cn.relie() and not immich:
+        try:
+            immich = {p["personne_id"]: p.get("immich_id") or "" for p in cn.personnes()}
+        except ErreurCarnet:
+            pass
+    for ch in etat["chambres"].values():
+        for inv in ch["invites"]:
+            inv["immich_id"] = immich.get(inv.get("personne_id") or "", "")
+        ch["aliments"] = aliments_de_chambre(cn, ch["invites"])
 
 
 @app.post("/ha/sejours")

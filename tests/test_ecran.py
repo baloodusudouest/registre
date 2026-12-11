@@ -134,3 +134,48 @@ def test_hote_ne_voit_pas_les_reglages_du_maitre(navigateur, adresse):
         _controler(page, erreurs, "pc-reglages-hote")
     finally:
         ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_fiche_alimentation_lue_et_modifiee(navigateur, adresse, taille):
+    """Tranche carnet : allergies en rouge, ajout écrit chez carnet, retrait d'allergie confirmé."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.get_by_role("link", name="Camille Ferrand").first.click()
+        page.get_by_role("heading", name="Camille Ferrand").wait_for()
+        bloc = page.locator("[data-aliments='p1']")
+        bloc.get_by_text("fruits à coque").wait_for()
+        assert bloc.get_by_text("bonbons acidulés").count() == 1
+        _controler(page, erreurs, f"{taille}-fiche-aliments")
+        kiwi = f"kiwi {taille}"                       # le serveur est commun aux deux tailles
+        bloc.get_by_label("Ajouter : Allergies").fill(kiwi)
+        bloc.get_by_label("Ajouter : Allergies").press("Enter")
+        bloc.get_by_text(kiwi).wait_for()
+        bloc.get_by_role("button", name=f"Retirer {kiwi}").click()
+        page.get_by_role("alertdialog").get_by_role("button", name="Retirer").click()
+        page.wait_for_timeout(300)
+        assert bloc.get_by_text(kiwi).count() == 0 and bloc.get_by_text("fruits à coque").count() == 1
+        _controler(page, erreurs, f"{taille}-fiche-aliments-modifiee")
+    finally:
+        ctx.close()
+
+
+def test_nouveau_sejour_relie_a_carnet(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        page.goto(adresse + "/#/nouveau")
+        page.get_by_label("Chambre").select_option("jaune")
+        page.get_by_label("Arrivée").fill("2099-06-01")
+        page.get_by_label("Départ (dernier jour)").fill("2099-06-02")
+        page.get_by_label("Premier invité").fill("Nora Vidal")
+        page.get_by_text("Relié à carnet").wait_for()
+        page.get_by_label("Premier invité").fill("Nora Vida")
+        page.get_by_text("Nom libre").wait_for()
+        page.get_by_label("Premier invité").fill("Nora Vidal")
+        page.get_by_role("button", name="Continuer").click()
+        page.get_by_role("button", name="Créer le séjour").click()
+        page.get_by_role("heading", name="Nora Vidal").wait_for()
+        page.get_by_text("Allergies jamais vérifiées : à demander.").wait_for()
+        _controler(page, erreurs, "pc-nouveau-relie")
+    finally:
+        ctx.close()
