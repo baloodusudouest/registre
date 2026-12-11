@@ -1,5 +1,21 @@
 # Journal des versions — Registre
 
+## 0.6.0 — 12 décembre 2026
+
+Dates en deux clics et deuxième invité sur la même page (demandes de Julien). **Jamais essayé sur la vraie installation.**
+
+- **Calendrier des dates** (`Calendrier.svelte`, `occupation.js`) : on ouvre le champ Arrivée, on clique le jour
+  d'arrivée puis le dernier jour, le calendrier se referme ; un clic avant l'arrivée la recommence. Deux mois sur un
+  cadre large, un sur iPhone. Jours barrés : tous les lits de la chambre sont pris ; après l'arrivée, les derniers
+  jours impossibles (aucun lit libre sur toute la période, même règle que le serveur) sont grisés. Le serveur
+  revérifie toujours à l'enregistrement.
+- **Nouveau séjour sur une seule page** : l'étape 2 disparaît. « + Ajouter un invité » (chambre de 2 lits ou plus),
+  mêmes dates par défaut, case « À d'autres dates » avec son propre calendrier (le premier invité y compte déjà comme
+  posé sur le premier lit libre). Plus de dates proposées d'office : « Choisir ».
+- **Fiche › Modifier les dates** : le même calendrier, limité au lit du séjour (lui-même exclu) ; séjour commencé :
+  seul le dernier jour se clique.
+- Tests d'écran : parcours au calendrier, jours complets barrés (PC et iPhone), deux invités, dates de la fiche.
+
 ## 0.5.0 — 11 décembre 2026
 
 Tranche invitation et porte-carte. **Jamais essayé sur la vraie installation.**

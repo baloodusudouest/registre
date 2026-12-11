@@ -4,15 +4,12 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
-## État (11/12/2026) — 0.5.0, tranche invitation et porte-carte faite
+## État (12/12/2026) — 0.6.0, calendrier des dates et deuxième invité sur une page
 
-Fait : séjours, annonces, HA (sonde), carnet (0.3.0), Gazette et Sillage (0.4.0), invitation et porte-carte (0.5.0) :
-`app/invitation.py` (`MODELE_DEFAUT`, `prenoms`, `periode_longue`, `lien_acces`, `remplir`, `manques`, `porte_carte`
-— reportlab + segno, A4, deux faces de 148 × 105 mm, face arrière tournée de 180°, `_wifi_qr` échappé) ;
-réglages `maison`, `invitation`, `phrases` (« cle=phrase ») ; config `wifi_ssid`, `wifi_mdp`, `wifi_securite`,
-`lien_invite_base` ; routes `/api/sejours/{id}/invitation`, `/api/sejours/{id}/porte-carte.pdf` ; `/ha/etat` ›
-`invitation` (wifi en balises). 89 tests, plus 8 tests d'écran.
-
+Fait : séjours, annonces, HA (sonde), carnet (0.3.0), Gazette et Sillage (0.4.0), invitation et porte-carte (0.5.0),
+calendrier en deux clics et Nouveau séjour sur une seule page (0.6.0 : `lib/components/Calendrier.svelte`,
+`lib/occupation.js` qui reprend la règle de `sejours.lit_libre`). Dans la stack depuis le 11/12/2026 (8090, Tailscale
+9090) ; écrit dans HA avant la bascule (réserver dans Registre, plus dans la carte de HA).
 **Jamais essayé sur la vraie installation.**
 
 ## Prochaines tranches (dans l'ordre)
@@ -26,6 +23,9 @@ réglages `maison`, `invitation`, `phrases` (« cle=phrase ») ; config `wifi_ss
 5. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
 
 ## Pièges
+
+- Calendrier : `occupation.js` doit rester d'accord avec `sejours.lit_libre` / `_occupe` (départ inclus, un lit sur
+  toute la période). S'ils divergent, le serveur refuse quand même : jamais d'écrasement.
 
 - Un seul worker uvicorn (tâches de fond et verrous en mémoire).
 - `maison.py` et `$lib/services/` sont des copies signées du socle : ne pas les retoucher ici.

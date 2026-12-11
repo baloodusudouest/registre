@@ -385,7 +385,7 @@ def api_sejour(request: Request, sejour_id: str):
 
 @app.get("/api/sejours/{sejour_id}/gazette")
 def api_gazette(sejour_id: str):
-    """Le journal de chaque invité (Gazette ou La Récidive), lu chez Gazette ; Yves n'a pas besoin d'un accès à Gazette."""
+    """Le journal de chaque invité (Gazette ou La Récidive), lu chez Gazette ; l'hôte n'a pas besoin d'un accès à Gazette."""
     ETAT["registre"].sejour(sejour_id)                           # 404 si inconnu
     g = ETAT["abonnes"].get("gazette")
     if g is None or not g.relie():

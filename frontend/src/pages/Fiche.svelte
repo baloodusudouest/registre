@@ -9,6 +9,8 @@
   import { periode, quand, ETATS, QUOI, noms } from '$lib/format.js'
   import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
   import Aliments from '$lib/components/Aliments.svelte'
+  import Calendrier from '$lib/components/Calendrier.svelte'
+  import { litsOccupes } from '$lib/occupation.js'
 
   let { id, session, onchange = () => {} } = $props()
 
@@ -26,6 +28,7 @@
   let gazette = $state(null)             // {invites: [{nom, journal, etat, pdf}], erreur} lu chez Gazette
   let invit = $state(null)               // {texte, manque} : invitation prête à partager
   let copie = $state('')
+  let occupation = $state({ lits: [[]], aujourdhui: '' })   // lit du séjour, sans lui, pour le calendrier (0.6.0)
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
 
@@ -87,6 +90,7 @@
   }
 
   function ouvrir(m) {
+    if (m === 'dates') lireOccupation()
     if (m === 'invites' && !personnes.length) {
       api.get('/api/personnes').then((r) => (personnes = r.personnes)).catch(() => {})
     }
@@ -96,6 +100,16 @@
     depart = s.depart
     invites = s.invites.map((i) => ({ ...i }))
     album = s.album
+  }
+
+  async function lireOccupation() {
+    try {
+      const r = await api.get('/api/sejours')
+      const ch = r.chambres.find((c) => c.cle === s.chambre)
+      occupation = { lits: litsOccupes(r.sejours, s.chambre, ch?.lits ?? s.lit, { sauf: s.id, lit: s.lit }), aujourdhui: r.aujourdhui }
+    } catch {
+      occupation = { lits: [[]], aujourdhui: '' }      // le serveur vérifie de toute façon à l'enregistrement
+    }
   }
 
   async function faire(chemin, corps, reussite) {
@@ -168,16 +182,12 @@
       {/if}
 
       {#if mode === 'dates'}
-        <form class="mt-4 grid gap-3 sm:grid-cols-2" onsubmit={enregistrerDates}>
-          <label class="flex flex-col gap-1 text-sm">Arrivée
-            <input type="date" bind:value={arrivee} disabled={s.etat === 'en_cours'} required
-              class="h-10 rounded-lg border border-input bg-transparent px-3 disabled:opacity-60" />
-          </label>
-          <label class="flex flex-col gap-1 text-sm">Départ (dernier jour)
-            <input type="date" bind:value={depart} min={arrivee} required class="h-10 rounded-lg border border-input bg-transparent px-3" />
-          </label>
-          <div class="flex gap-2 sm:col-span-2">
-            <Button type="submit" disabled={attente}>Enregistrer les dates</Button>
+        <form class="mt-4 flex flex-col gap-3" onsubmit={enregistrerDates}>
+          <Calendrier bind:arrivee bind:depart lits={occupation.lits} min={occupation.aujourdhui}
+            arriveeFixe={s.etat === 'en_cours'} id="dates-fiche" />
+          {#if s.etat === 'en_cours'}<p class="text-xs text-muted-foreground">Séjour commencé : seul le dernier jour change.</p>{/if}
+          <div class="flex gap-2">
+            <Button type="submit" disabled={attente || !arrivee || !depart}>Enregistrer les dates</Button>
             <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
           </div>
         </form>

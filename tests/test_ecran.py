@@ -69,6 +69,34 @@ def _ouvrir(navigateur, adresse, taille, secret):
     return ctx, page, erreurs
 
 
+def _jour(n: int) -> str:
+    """Jour à n jours d'aujourd'hui (Paris), comme la maison de démonstration."""
+    from datetime import timedelta
+
+    from app import dates
+    return (dates.aujourdhui() + timedelta(days=n)).isoformat()
+
+
+def _cliquer_jour(page, jour: str, cal: str = "dates"):
+    """Avance le calendrier `cal` jusqu'au mois du jour, puis clique le jour (0.6.0)."""
+    boite = page.locator(f"[data-calendrier='{cal}']")
+    for _ in range(14):
+        bouton = boite.locator(f"[data-jour='{jour}']")
+        if bouton.count() and bouton.first.is_visible():
+            bouton.first.click()
+            return
+        boite.get_by_role("button", name="Mois suivant").click()
+    raise AssertionError(f"jour {jour} introuvable dans le calendrier {cal}")
+
+
+def _dates(page, arrivee: str, depart: str, cal: str = "dates", champ: str = "Arrivée"):
+    """Clic sur le champ d'arrivée, clic sur l'arrivée, clic sur le dernier jour : le calendrier se referme."""
+    page.get_by_label(champ, exact=True).click()
+    _cliquer_jour(page, arrivee, cal)
+    _cliquer_jour(page, depart, cal)
+    page.locator(f"[data-calendrier='{cal}']").wait_for(state="detached")
+
+
 def _controler(page, erreurs, nom):
     page.wait_for_timeout(250)
     large = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -110,10 +138,8 @@ def test_parcours_nouveau_sejour_puis_annulation(navigateur, adresse):
     try:
         page.goto(adresse + "/#/nouveau")
         page.get_by_label("Chambre").select_option("jaune")
-        page.get_by_label("Arrivée").fill("2099-05-01")
-        page.get_by_label("Départ (dernier jour)").fill("2099-05-03")
+        _dates(page, _jour(2), _jour(4))
         page.get_by_label("Premier invité").fill("Noé Garnier")
-        page.get_by_role("button", name="Continuer").click()
         page.get_by_role("button", name="Créer le séjour").click()
         page.get_by_role("heading", name="Noé Garnier").wait_for()
         page.get_by_role("button", name="Annuler le séjour").click()
@@ -165,14 +191,12 @@ def test_nouveau_sejour_relie_a_carnet(navigateur, adresse):
     try:
         page.goto(adresse + "/#/nouveau")
         page.get_by_label("Chambre").select_option("jaune")
-        page.get_by_label("Arrivée").fill("2099-06-01")
-        page.get_by_label("Départ (dernier jour)").fill("2099-06-02")
+        _dates(page, _jour(5), _jour(6))
         page.get_by_label("Premier invité").fill("Nora Vidal")
         page.get_by_text("Relié à carnet").wait_for()
         page.get_by_label("Premier invité").fill("Nora Vida")
         page.get_by_text("Nom libre").wait_for()
         page.get_by_label("Premier invité").fill("Nora Vidal")
-        page.get_by_role("button", name="Continuer").click()
         page.get_by_role("button", name="Créer le séjour").click()
         page.get_by_role("heading", name="Nora Vidal").wait_for()
         page.get_by_text("Allergies jamais vérifiées : à demander.").wait_for()
@@ -197,5 +221,74 @@ def test_invitation_et_porte_carte(navigateur, adresse):
         page.get_by_role("heading", name="Invitation et porte-carte").wait_for()
         assert page.get_by_label("Nom de la maison").input_value() == "La Maison de démonstration"
         _controler(page, erreurs, "iphone-reglages-invitation")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_calendrier_jours_complets_barres(navigateur, adresse, taille):
+    """0.6.0 : la chambre jaune (un lit) est prise de j+14 à j+40 : ces jours sont barrés et ne se cliquent pas ;
+    après une arrivée, un départ qui traverserait ces jours est impossible."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/nouveau")
+        page.get_by_label("Chambre").select_option("jaune")
+        page.get_by_label("Arrivée", exact=True).click()
+        boite = page.locator("[data-calendrier='dates']")
+        boite.wait_for()
+        for _ in range(3):
+            if boite.locator(f"[data-jour='{_jour(20)}']").first.is_visible():
+                break
+            boite.get_by_role("button", name="Mois suivant").click()
+        plein = boite.locator(f"[data-jour='{_jour(20)}']").first
+        assert plein.get_attribute("data-complet") == "oui" and plein.is_disabled()
+        _controler(page, erreurs, f"{taille}-calendrier")
+        page.keyboard.press("Escape")
+        boite.wait_for(state="detached")
+        page.get_by_label("Arrivée", exact=True).click()
+        _cliquer_jour(page, _jour(10))
+        loin = boite.locator(f"[data-jour='{_jour(15)}']")
+        if loin.count() and loin.first.is_visible():
+            assert loin.first.is_disabled()
+    finally:
+        ctx.close()
+
+
+def test_deux_invites_sur_une_page(navigateur, adresse):
+    """0.6.0 : « + Ajouter un invité » sur la même page ; le deuxième à d'autres dates ; deux séjours créés."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        page.goto(adresse + "/#/nouveau")
+        page.get_by_label("Chambre").select_option("verte")
+        _dates(page, _jour(20), _jour(22))
+        page.get_by_label("Premier invité").fill("Zoé Lemaire")
+        page.get_by_role("button", name="Ajouter un invité").click()
+        page.get_by_label("Deuxième invité").fill("Paul Lemaire")
+        page.get_by_label("À d'autres dates").check()
+        _dates(page, _jour(21), _jour(23), cal="dates2", champ="Arrivée du deuxième invité")
+        _controler(page, erreurs, "pc-nouveau-deux")
+        page.get_by_role("button", name="Créer les séjours").click()
+        page.get_by_role("heading", name="Zoé Lemaire").wait_for()
+        page.goto(adresse + "/#/sejours")
+        page.get_by_role("link", name="Paul Lemaire").first.wait_for()
+    finally:
+        ctx.close()
+
+
+def test_fiche_change_les_dates_au_calendrier(navigateur, adresse):
+    """0.6.0 : dans la fiche, « Modifier les dates » ouvre le même calendrier, limité au lit du séjour."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.goto(adresse + "/#/nouveau")
+        page.get_by_label("Chambre").select_option("bleue")
+        _dates(page, _jour(30), _jour(31))
+        page.get_by_label("Premier invité").fill("Théo Brun")
+        page.get_by_role("button", name="Créer le séjour").click()
+        page.get_by_role("heading", name="Théo Brun").wait_for()
+        page.get_by_role("button", name="Modifier les dates").click()
+        _dates(page, _jour(32), _jour(34), cal="dates-fiche")
+        _controler(page, erreurs, "iphone-fiche-dates")
+        page.get_by_role("button", name="Enregistrer les dates").click()
+        page.get_by_text("Dates enregistrées.").wait_for()
     finally:
         ctx.close()
