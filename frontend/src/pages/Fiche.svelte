@@ -24,6 +24,8 @@
   let personnes = $state([])
   let alimentation = $state(null)        // [{nom, personne_id, etat, aliments, a_jour}] lu chez carnet
   let gazette = $state(null)             // {invites: [{nom, journal, etat, pdf}], erreur} lu chez Gazette
+  let invit = $state(null)               // {texte, manque} : invitation prête à partager
+  let copie = $state('')
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
 
@@ -33,8 +35,35 @@
       erreur = ''
       lireAliments()
       lireGazette()
+      lireInvitation()
     } catch (err) {
       erreur = err.message
+    }
+  }
+
+  async function lireInvitation() {
+    try {
+      invit = await api.get(`/api/sejours/${encodeURIComponent(id)}/invitation`)
+    } catch {
+      invit = null
+    }
+  }
+
+  const MANQUES = { '{lien_acces}': "le jeton d'accès n'est pas encore créé dans Home Assistant",
+    '{wifi_ssid}': "le wifi n'est pas réglé dans la stack", '{wifi_mdp}': "le mot de passe du wifi n'est pas réglé",
+    '{maison}': 'le nom de la maison est vide (Réglages)' }
+
+  async function partager() {
+    copie = ''
+    try {
+      if (navigator.share) {
+        await navigator.share({ text: invit.texte })
+        return
+      }
+      await navigator.clipboard.writeText(invit.texte)
+      copie = 'Invitation copiée.'
+    } catch {
+      copie = "Copie impossible : sélectionne le texte à la main."
     }
   }
 
@@ -243,6 +272,23 @@
             </li>
           {/each}
         </ul>
+      {/if}
+      {#if !fini && invit}
+        <div class="mt-4 border-t pt-4" data-invitation>
+          <h3 class="mb-2 text-sm font-medium">Invitation</h3>
+          {#if invit.manque.length}
+            <p class="mb-2 text-xs text-muted-foreground">Pas encore complète : {invit.manque.map((m) => MANQUES[m] ?? m).join(' ; ')}.</p>
+          {/if}
+          <p class="max-h-48 overflow-auto rounded-lg border bg-background/40 p-3 text-sm whitespace-pre-line select-all">{invit.texte}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <Button variant="outline" onclick={partager}>Partager l'invitation</Button>
+            {#if s.jetons.some((j) => j.etat === 'actif')}
+              <a class="text-sm text-primary underline-offset-4 hover:underline" target="_blank" rel="noreferrer"
+                href={`/api/sejours/${encodeURIComponent(id)}/porte-carte.pdf`}>Porte-carte à imprimer (PDF)</a>
+            {/if}
+            {#if copie}<span class="text-xs text-muted-foreground" role="status">{copie}</span>{/if}
+          </div>
+        </div>
       {/if}
       <div class="mt-4 border-t pt-4">
         {#if mode === 'album'}

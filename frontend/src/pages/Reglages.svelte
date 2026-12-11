@@ -14,12 +14,18 @@
   let ecritures = $state([])
   let message = $state('')
   let confirmer = $state(false)
+  // 0.5.0 : invitation et porte-carte
+  let regl = $state(null)
+  let phrases = $state({})
+  const BALISES = ['{prenoms}', '{maison}', '{chambre}', '{dates}', '{lien_acces}', '{wifi_ssid}', '{wifi_mdp}']
 
   async function lire() {
     if (!maitre) return
     try {
       chambres = await api.get('/api/chambres')
       ecritures = (await api.get('/api/journal')).ecritures
+      regl = (await api.get('/api/reglages')).reglages
+      phrases = Object.fromEntries(regl.phrases.map((l) => [l.split('=')[0].trim(), l.split('=').slice(1).join('=').trim()]))
     } catch (err) {
       message = err.message
     }
@@ -29,6 +35,18 @@
     try {
       chambres = await api.post('/api/chambres/recharger')
       message = chambres.erreur || `${chambres.chambres.length} chambre(s) lue(s).`
+    } catch (err) {
+      message = err.message
+    }
+  }
+
+  async function enregistrerInvitation(e) {
+    e.preventDefault()
+    try {
+      const corps = { maison: regl.maison, invitation: regl.invitation,
+        phrases: Object.entries(phrases).filter(([, v]) => v.trim()).map(([k, v]) => `${k}=${v.trim()}`) }
+      regl = (await api.put('/api/reglages', corps)).reglages
+      message = 'Invitation et porte-carte enregistrés.'
     } catch (err) {
       message = err.message
     }
@@ -64,6 +82,33 @@
       <Button variant="outline" onclick={recharger}>Relire le fichier</Button>
     </section>
 
+    {#if regl}
+      <section class="rounded-2xl border bg-card p-5 md:col-span-2" aria-labelledby="r-invitation">
+        <h2 id="r-invitation" class="mb-3 font-medium">Invitation et porte-carte</h2>
+        <form class="flex flex-col gap-3" onsubmit={enregistrerInvitation}>
+          <label class="flex flex-col gap-1 text-sm">Nom de la maison
+            <input bind:value={regl.maison} maxlength="60" class="h-10 rounded-lg border border-input bg-transparent px-3" />
+          </label>
+          <label class="flex flex-col gap-1 text-sm">Message d'invitation
+            <textarea bind:value={regl.invitation} rows="9" maxlength="1500"
+              class="rounded-lg border border-input bg-transparent p-3 text-sm"></textarea>
+          </label>
+          <p class="text-xs text-muted-foreground">Remplies pour chaque séjour : {BALISES.join(' ')}. Le wifi et le lien d'accès
+            viennent de la stack et du jeton du séjour.</p>
+          <fieldset class="flex flex-col gap-2 text-sm">
+            <legend class="mb-1">Phrase au dos du porte-carte</legend>
+            {#each chambres?.chambres ?? [] as c (c.cle)}
+              <label class="flex flex-col gap-1">{c.nom}
+                <input bind:value={phrases[c.cle]} maxlength="140" placeholder="Une phrase pour cette chambre"
+                  class="h-10 rounded-lg border border-input bg-transparent px-3" />
+              </label>
+            {/each}
+          </fieldset>
+          <Button type="submit" class="self-start">Enregistrer l'invitation</Button>
+        </form>
+      </section>
+    {/if}
+
     <section class="rounded-2xl border bg-card p-5" aria-labelledby="r-fin">
       <h2 id="r-fin" class="mb-3 font-medium">Fin des séjours</h2>
       <p class="mb-3 text-sm text-muted-foreground">Tous les invités sont partis : passer d'un coup tous les séjours en cours à « Terminé ».
@@ -88,7 +133,7 @@
             <li class="flex flex-wrap gap-x-3">
               <span class="w-32 shrink-0 tabular-nums text-muted-foreground">{quand(e.quand)}</span>
               <span>{e.service} : {e.quoi}</span>
-              <a class="text-muted-foreground hover:underline" href={'#/sejour/' + e.sejour_id}>n° {e.sejour_id.slice(-6)}</a>
+              {#if e.sejour_id}<a class="text-muted-foreground hover:underline" href={'#/sejour/' + e.sejour_id}>n° {e.sejour_id.slice(-6)}</a>{/if}
             </li>
           {/each}
         </ol>

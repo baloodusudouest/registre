@@ -26,6 +26,7 @@ from .annonces import Annonces
 from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
 from .base import Base
 from .carnet import Carnet, ErreurCarnet, aliments_de_chambre, nettoyer_listes
+from . import invitation
 from .chambres import Chambres
 from .config import APPLI, Config, charger
 from .ha import HomeAssistant
@@ -39,7 +40,11 @@ HEURE_COPIE = "02:40"           # copie de nuit de registre.db (hors de maison.H
 HEURE_NUIT = (0, 1)             # passage de nuit : 00:01 heure de Paris
 TOUR_ANNONCES_S = 30
 
-REGLAGES_DEFAUTS: dict = {}
+REGLAGES_DEFAUTS: dict = {
+    "maison": "",                          # nom de la maison dans l'invitation et sur le porte-carte
+    "invitation": invitation.MODELE_DEFAUT,  # modèle commun, balises {prenoms} {maison} {chambre} {dates}…
+    "phrases": [],                         # « cle=phrase » : phrase de chaque chambre au dos du porte-carte
+}
 REGLAGES_VARIABLES: dict = {}
 EXCLUS_SAUVEGARDE: tuple[str, ...] = ()
 
@@ -496,6 +501,64 @@ def _noter_ecriture(service: str, quoi: str, detail: str, ok: bool) -> None:
                            detail[:300], int(ok)))
 
 
+# ================================================================ invitation et porte-carte (0.5.0)
+
+def _jeton_actif(sejour_id: str) -> str:
+    l = ETAT["base"].ligne("SELECT uid FROM jetons WHERE sejour_id = ? AND etat = 'actif' AND uid != '' "
+                           "ORDER BY id DESC LIMIT 1", (sejour_id,))
+    return l["uid"] if l else ""
+
+
+def _phrase(chambre: str) -> str:
+    for ligne in ETAT["reglages"].get("phrases"):
+        cle_, _, texte = str(ligne).partition("=")
+        if cle_.strip() == chambre:
+            return texte.strip()
+    return ""
+
+
+def _valeurs_invitation(s: dict, avec_wifi: bool = True) -> dict:
+    cfg, regl = ETAT["cfg"], ETAT["reglages"]
+    v = {"{prenoms}": invitation.prenoms([i["nom"] for i in s["invites"]]),
+         "{maison}": regl.get("maison"), "{chambre}": s["chambre_nom"],
+         "{dates}": invitation.periode_longue(dates.jour(s["arrivee"]), dates.jour(s["depart"])),
+         "{lien_acces}": invitation.lien_acces(cfg.lien_invite_base, _jeton_actif(s["id"]))}
+    if avec_wifi:
+        v["{wifi_ssid}"] = cfg.wifi_ssid
+        v["{wifi_mdp}"] = cfg.wifi_mdp if cfg.wifi_securite != "ouvert" else "(réseau ouvert)"
+    return v
+
+
+@app.get("/api/sejours/{sejour_id}/invitation")
+def api_invitation(sejour_id: str):
+    """L'invitation prête à partager (wifi compris) et ce qui manque encore (jeton pas encore créé, wifi pas réglé…)."""
+    s = ETAT["registre"].sejour(sejour_id)
+    modele = ETAT["reglages"].get("invitation")
+    v = _valeurs_invitation(s)
+    return {"texte": invitation.remplir(modele, v), "manque": invitation.manques(v, modele)}
+
+
+@app.get("/api/sejours/{sejour_id}/porte-carte.pdf")
+def api_porte_carte(sejour_id: str):
+    """Le chevalet de chevet du séjour, une feuille A4 (choix de Julien du 11/12/2026)."""
+    s = ETAT["registre"].sejour(sejour_id)
+    cfg = ETAT["cfg"]
+    uid = _jeton_actif(sejour_id)
+    if not uid:
+        raise HTTPException(409, "Le jeton d'accès n'est pas encore créé dans Home Assistant : pas de porte-carte.")
+    if not cfg.lien_invite_base:
+        raise HTTPException(409, "REGISTRE_LIEN_INVITE_BASE n'est pas réglée : le QR d'accès n'aurait pas d'adresse.")
+    if not cfg.wifi_ssid:
+        raise HTTPException(409, "REGISTRE_WIFI_SSID n'est pas réglée : pas de QR du wifi.")
+    pdf = invitation.porte_carte(
+        maison=ETAT["reglages"].get("maison"), noms=[i["nom"] for i in s["invites"]], chambre=s["chambre_nom"],
+        arrivee=dates.jour(s["arrivee"]), depart=dates.jour(s["depart"]),
+        lien=invitation.lien_acces(cfg.lien_invite_base, uid), wifi_ssid=cfg.wifi_ssid, wifi_mdp=cfg.wifi_mdp,
+        wifi_securite=cfg.wifi_securite, phrase=_phrase(s["chambre"]))
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="porte-carte-{s["chambre"]}-{s["id_court"]}.pdf"'})
+
+
 @app.post("/api/sejours/{sejour_id}/terminer")
 def api_terminer(request: Request, sejour_id: str):
     ETAT["registre"].terminer(sejour_id, auteur(request))
@@ -597,6 +660,14 @@ def _completer_pour_ha(etat: dict) -> None:
             inv["immich_id"] = immich.get(inv.get("personne_id") or "", "")
         ch["aliments"] = aliments_de_chambre(cn, ch["invites"])
         ch["sillage"] = _page_sillage(cle_) if ch["invites"] else ""     # chemin de la page d'invitation (Sillage)
+        sid = (ch.get("sejour") or {}).get("id")
+        ch["invitation"] = ""
+        if sid:
+            s = ETAT["registre"].sejour(sid)
+            # invités de tous les lits affichés ; wifi laissé en balises : HA le remplit au dernier moment
+            s = {**s, "invites": [{"nom": i["nom"]} for i in ch["invites"]]}
+            ch["invitation"] = invitation.remplir(ETAT["reglages"].get("invitation"),
+                                                  _valeurs_invitation(s, avec_wifi=False))
 
 
 @app.post("/ha/sejours")

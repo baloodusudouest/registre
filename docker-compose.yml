@@ -22,6 +22,10 @@ services:
       - REGISTRE_HA_URL=${REGISTRE_HA_URL:-}               # Registre appelle Home Assistant ; vide = aucun appel
       - REGISTRE_HA_TOKEN=${REGISTRE_HA_TOKEN:-}           # jeton longue durée de l'utilisateur HA « registre » (non administrateur)
       - REGISTRE_HA_TOKEN_ADMIN=${REGISTRE_HA_TOKEN_ADMIN:-}   # facultatif : jeton administrateur, seulement pour supprimer les jetons d'invité
+      - REGISTRE_LIEN_INVITE_BASE=${REGISTRE_LIEN_INVITE_BASE:-}   # adresse de Home Assistant sur le wifi de la maison (lien et QR d'accès)
+      - REGISTRE_WIFI_SSID=${REGISTRE_WIFI_SSID:-}         # wifi de la maison (invitation, porte-carte)
+      - REGISTRE_WIFI_MDP=${REGISTRE_WIFI_MDP:-}
+      - REGISTRE_WIFI_SECURITE=${REGISTRE_WIFI_SECURITE:-WPA}   # « WPA » ou « ouvert »
       # - REGISTRE_GAZETTE_URL=…                           # facultatif : sinon l'annuaire de l'Anneau
     volumes:
       - ${REGISTRE_DATA_DIR}:/data          # registre.db, chambres.json (posé à la main), copies de nuit

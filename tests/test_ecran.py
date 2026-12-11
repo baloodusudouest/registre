@@ -99,7 +99,7 @@ def test_ecrans(navigateur, adresse, taille):
         _controler(page, erreurs, f"{taille}-connexion")
         page.goto(adresse + "/#/reglages")
         page.get_by_role("heading", name="Réglages").wait_for()
-        page.get_by_text("Chambre jaune").wait_for()
+        page.get_by_text("Chambre jaune").first.wait_for()
         _controler(page, erreurs, f"{taille}-reglages")
     finally:
         ctx.close()
@@ -177,5 +177,25 @@ def test_nouveau_sejour_relie_a_carnet(navigateur, adresse):
         page.get_by_role("heading", name="Nora Vidal").wait_for()
         page.get_by_text("Allergies jamais vérifiées : à demander.").wait_for()
         _controler(page, erreurs, "pc-nouveau-relie")
+    finally:
+        ctx.close()
+
+
+def test_invitation_et_porte_carte(navigateur, adresse):
+    """0.5.0 : invitation prête dans la fiche, porte-carte PDF, réglages de l'invitation."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.get_by_role("link", name="Camille Ferrand").first.click()
+        bloc = page.locator("[data-invitation]")
+        bloc.get_by_text("Bonjour Camille").wait_for()
+        assert bloc.get_by_text("guest-mode/login?token=").count() == 1
+        lien = bloc.get_by_role("link", name="Porte-carte à imprimer (PDF)")
+        pdf = page.request.get(adresse + lien.get_attribute("href"))
+        assert pdf.status == 200 and pdf.body()[:4] == b"%PDF"
+        _controler(page, erreurs, "iphone-fiche-invitation")
+        page.goto(adresse + "/#/reglages")
+        page.get_by_role("heading", name="Invitation et porte-carte").wait_for()
+        assert page.get_by_label("Nom de la maison").input_value() == "La Maison de démonstration"
+        _controler(page, erreurs, "iphone-reglages-invitation")
     finally:
         ctx.close()

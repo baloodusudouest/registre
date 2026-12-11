@@ -28,7 +28,8 @@ def preparer(dossier: Path) -> None:
     dossier.mkdir(parents=True, exist_ok=True)
     (dossier / "chambres.json").write_text(json.dumps(CHAMBRES), encoding="utf-8")
     cfg = Config(password=MDP, data=dossier, static=STATIQUE, attente_connexion=False, code_hote=CODE,
-                 nom_hote="Hôte de démonstration", nom_maitre="Maître de démonstration", jeton_ha="jeton-demo")
+                 nom_hote="Hôte de démonstration", nom_maitre="Maître de démonstration", jeton_ha="jeton-demo",
+                 lien_invite_base="http://ha.demo:8123", wifi_ssid="Wifi-demo", wifi_mdp="mot de passe demo")
     main.ETAT.clear()
     main.ETAT["sans_boucles"] = True
     applis = [FauxAbonne("gazette"), FauxAbonne("sillage"), FauxAbonne("carnet", relie=False)]
@@ -55,6 +56,7 @@ def preparer(dossier: Path) -> None:
     s4 = reg.creer("verte", j(9), j(12), [{"nom": "Maximilien de La Tour-Aubert", "personne_id": "p4"}], "maitre")
     reg.modifier_dates(s4["id"], "hote", depart=j(11))
     reg.creer("jaune", j(14), j(40), [{"nom": "Inès Bonnet"}], "carte_ha")
+    main.ETAT["reglages"].changer({"maison": "La Maison de démonstration", "phrases": ["bleue=Ici, le temps ralentit."]})
     applis[1].apres = main._noter_page_sillage
     applis[1].reponse = {"chemin": "/invite/demo"}
     main.ETAT["annonces"].tour()

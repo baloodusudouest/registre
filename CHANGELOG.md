@@ -1,5 +1,20 @@
 # Journal des versions — Registre
 
+## 0.5.0 — 11 décembre 2026
+
+Tranche invitation et porte-carte. **Jamais essayé sur la vraie installation.**
+
+- **Invitation** : modèle commun dans Réglages (nom de la maison, message, balises `{prenoms} {maison} {chambre}
+  {dates} {lien_acces} {wifi_ssid} {wifi_mdp}`) ; dans la fiche, l'invitation prête (« Partager l'invitation » :
+  partage du téléphone ou copie) et ce qui manque encore (jeton pas créé, wifi pas réglé…). Pour Home Assistant,
+  `/ha/etat` donne l'invitation de chaque chambre avec les balises du wifi laissées telles quelles (HA les remplit).
+- **Lien d'accès** : `REGISTRE_LIEN_INVITE_BASE` + `/guest-mode/login?token=` + uid du jeton actif du séjour.
+- **Wifi** connu par la stack (`REGISTRE_WIFI_SSID`, `REGISTRE_WIFI_MDP`, `REGISTRE_WIFI_SECURITE`), choix de Julien
+  du 11/12/2026 (l'avenant du 09/12 le laissait à HA).
+- **Porte-carte** : chevalet de chevet (A6 plié) sur une feuille A4 par séjour, face noire et or (maison, prénoms,
+  chambre, dates, QR d'accès), face ivoire retournée pour le pli (QR du wifi, réseau, mot de passe, phrase de la
+  chambre réglée dans Réglages), repères de coupe et pli. `reportlab` et `segno` ajoutés.
+
 ## 0.4.0 — 11 décembre 2026
 
 Tranche Gazette et Sillage (avec Gazette 0.33, Sillage 0.28, carnet 3.11). **Jamais essayé sur la vraie installation.**
