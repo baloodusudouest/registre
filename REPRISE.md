@@ -4,22 +4,23 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
-## État (11/12/2026) — 0.3.0, tranche carnet faite
+## État (11/12/2026) — 0.4.0, tranche Gazette et Sillage faite
 
-Fait : cœur des séjours, dates, annonces garanties, calendrier et jetons de HA (recalés sur la sonde du 11/12/2026 :
-`custom_token`, utilisateur `registre`, `REGISTRE_HA_TOKEN_ADMIN` pour supprimer), adresses `/ha/…`, compte hôte,
-écrans. Tranche carnet (0.3.0) : `app/carnet.py` (client des adresses `/registre/…` de carnet ≥ 3.10, jeton commun ;
-mémoire `DUREE_PERSONNES_S` / `DUREE_ALIMENTS_S`, `PAUSE_PANNE_S`), `aliments_de_chambre` (ce que voit HA : jamais
-plaisirs ni note), routes `/api/personnes`, `/api/sejours/{id}/aliments`, `/api/personnes/{pid}/aliments`,
-`_completer_pour_ha` dans `/ha/etat`. Écran : `ChoixPersonne.svelte`, `Aliments.svelte`. Faux carnet :
-`tests/faux_carnet.py`. 79 tests, plus 7 tests d'écran.
+Fait : séjours, annonces garanties, calendrier et jetons de HA (sonde), carnet (0.3.0), Gazette et Sillage (0.4.0) :
+`Registre.annonce` ajoute `immich_id` à chaque invité (`registre.immich_de` = `main._immich_de`) ; `AbonneAppli(apres=)`
+et `AbonneAppli.lire` (GET avec le jeton commun) ; `_noter_page_sillage` (table `pages_sillage`, migration 2),
+`_page_sillage` ; `/ha/etat` : `sillage` par chambre ; fiche : `sillage` {chemin, lien}, `/api/sejours/{id}/gazette` et
+`/api/sejours/{id}/gazette/{rang}.pdf` (relais). Gazette 0.33, Sillage 0.28 et carnet 3.11 ont leurs routes
+`PUT /registre/sejours/{id}` ; Gazette et Sillage ont fermé `/ha/sejour` (bascule directe choisie par Julien le
+11/12/2026 : tant que Registre n'est pas en service, elles ne reçoivent plus de séjours ; retour arrière par
+`GAZETTE_PORTE_HA_SEJOURS=oui` et `SILLAGE_PORTE_HA_SEJOURS=oui`). 83 tests, plus 7 tests d'écran.
 
 **Jamais essayé sur la vraie installation** : l'appli elle-même (seule la sonde a tourné contre le vrai HA).
 
 ## Prochaines tranches (dans l'ordre)
 
 1. ~~carnet~~ (0.3.0). Reste pour la reprise : « Invités à rattacher » (noms libres repris de HA).
-2. **Gazette et Sillage** : PDF approuvé relayé, page d'invité ; leurs routes `PUT /registre/sejours/{id}` (dans leurs dépôts).
+2. ~~Gazette et Sillage~~ (0.4.0 ; Gazette 0.33, Sillage 0.28, carnet 3.11).
 3. **Accès** : invitation (modèle et balises, wifi remplacé côté HA), porte-carte PDF avec le QR du jeton.
 4. **Reprise au premier démarrage** (séjours en cours et à venir lus dans HA, marqueur écrit, jetons rattachés,
    aucune annonce, « Invités à rattacher », profils de HA non perdus), comparaison du miroir chaque nuit (02:30).

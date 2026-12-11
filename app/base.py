@@ -86,6 +86,14 @@ MIGRATIONS = [
         ok INTEGER NOT NULL
     );
     """,
+    # 2 — 0.4.0 : page d'invitation de Sillage de chaque chambre (chemin rendu par Sillage dans son accusé)
+    """
+    CREATE TABLE pages_sillage (
+        chambre TEXT PRIMARY KEY,
+        chemin TEXT NOT NULL DEFAULT '',
+        maj_le TEXT NOT NULL
+    );
+    """,
 ]
 
 

@@ -55,7 +55,12 @@ def preparer(dossier: Path) -> None:
     s4 = reg.creer("verte", j(9), j(12), [{"nom": "Maximilien de La Tour-Aubert", "personne_id": "p4"}], "maitre")
     reg.modifier_dates(s4["id"], "hote", depart=j(11))
     reg.creer("jaune", j(14), j(40), [{"nom": "Inès Bonnet"}], "carte_ha")
+    applis[1].apres = main._noter_page_sillage
+    applis[1].reponse = {"chemin": "/invite/demo"}
     main.ETAT["annonces"].tour()
+    applis[0].pages[f"/registre/sejours/{s1['id']}/journal"] = {"invites": [
+        {"nom": "Camille Ferrand", "journal": "recidive", "numero": 3, "etat": "approuve", "pdf": True}]}
+    applis[0].pages[f"/registre/sejours/{s1['id']}/journal/0.pdf"] = (b"%PDF-1.4 demo", "application/pdf")
     main.ETAT["applis_demo"] = applis
 
 

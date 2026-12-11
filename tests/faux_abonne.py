@@ -11,6 +11,9 @@ class FauxAbonne:
         self.recus: dict[str, dict] = {}        # id → dernière annonce gardée
         self.livraisons = 0
         self.accuse_ancien = False              # vrai : accuse une version de moins (abonné bogué)
+        self.apres = None                       # 0.4.0 : comme AbonneAppli (chemin de Sillage dans l'accusé)
+        self.reponse = {}                       # champs ajoutés à l'accusé (ex. {"chemin": "/invite/x"})
+        self.pages: dict[str, object] = {}      # 0.4.0 : GET chemin → réponse (lecture par la fiche)
 
     def relie(self):
         return self._relie
@@ -23,7 +26,16 @@ class FauxAbonne:
         if deja and (deja["version"] >= annonce["version"] or deja["etat"] in ("annule", "termine")):
             return deja["version"] if not self.accuse_ancien else deja["version"] - 1
         self.recus[annonce["id"]] = annonce
+        if self.apres:
+            self.apres(annonce, {"version_recue": annonce["version"], **self.reponse})
         return annonce["version"] - (1 if self.accuse_ancien else 0)
+
+    def lire(self, chemin, brut=False, delai=10):
+        if self.panne:
+            raise RuntimeError(f"{self.libelle} injoignable")
+        if chemin not in self.pages:
+            raise RuntimeError(f"{self.libelle} a répondu HTTP 404")
+        return self.pages[chemin]
 
     def essai(self):
         return (True, "faux")

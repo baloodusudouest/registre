@@ -108,8 +108,13 @@ class Registre:
     def annonce(self, sejour_id: str) -> dict:
         """Ce qui part chez un abonné : la dernière version complète du séjour."""
         s = self.sejour(sejour_id)
-        return {k: s[k] for k in ("id", "version", "chambre", "chambre_nom", "lit", "arrivee", "depart", "etat",
-                                  "invites", "arrivee_detectee", "album")}
+        a = {k: s[k] for k in ("id", "version", "chambre", "chambre_nom", "lit", "arrivee", "depart", "etat",
+                               "invites", "arrivee_detectee", "album")}
+        # 0.4.0 : la personne d'Immich de chaque invité (lue chez carnet), pour Sillage et Gazette ; vide si inconnue
+        immich_de = getattr(self, "immich_de", None)
+        a["invites"] = [{**i, "immich_id": (immich_de(i["personne_id"]) if immich_de and i["personne_id"] else "")}
+                        for i in a["invites"]]
+        return a
 
     # ------------------------------------------------------------------ règles
 

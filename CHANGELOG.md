@@ -1,5 +1,18 @@
 # Journal des versions — Registre
 
+## 0.4.0 — 11 décembre 2026
+
+Tranche Gazette et Sillage (avec Gazette 0.33, Sillage 0.28, carnet 3.11). **Jamais essayé sur la vraie installation.**
+
+- Chaque annonce porte la personne d'Immich de chaque invité (lue chez carnet) : Sillage retrouve les invités sans
+  passer par le nom.
+- **Sillage** : son accusé porte le chemin de la page d'invitation de la chambre ; Registre le garde (table
+  `pages_sillage`, migration 2), le donne à Home Assistant (`/ha/etat`, `sillage` par chambre) et le montre dans la
+  fiche (lien vers la page, adresse lue dans l'annuaire de l'Anneau).
+- **Gazette** : bloc « Gazette et Sillage » de la fiche : le journal de chaque invité (La Gazette ou La Récidive n°…,
+  son état) lu chez Gazette, et « Ouvrir le PDF » quand il est approuvé, relayé par Registre (aucune copie gardée) ;
+  permis au compte hôte.
+
 ## 0.3.0 — 11 décembre 2026
 
 Tranche carnet (demande carnet 3.10 ou plus récent). **Jamais essayé sur la vraie installation.**

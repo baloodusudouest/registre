@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import __version__, dates, maison
 from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
@@ -57,6 +57,34 @@ def _lire_generation(cfg: Config, nom: str = "session_generation") -> int:
         return 0
 
 
+def _immich_de(personne_id: str) -> str:
+    """La personne d'Immich d'une fiche carnet (dernière liste lue ; carnet muet : vide, Sillage cherchera par le nom)."""
+    cn = ETAT.get("carnet")
+    if cn is None:
+        return ""
+    personnes = cn.personnes_connues()
+    if not personnes and cn.relie():
+        try:
+            personnes = cn.personnes()
+        except ErreurCarnet:
+            personnes = []
+    return next((p.get("immich_id") or "" for p in personnes if p["personne_id"] == personne_id), "")
+
+
+def _noter_page_sillage(annonce: dict, reponse: dict) -> None:
+    """L'accusé de Sillage porte le chemin de la page d'invitation de la chambre (vide : plus d'invités)."""
+    if isinstance(reponse, dict) and isinstance(reponse.get("chemin"), str):
+        ETAT["base"].executer("INSERT INTO pages_sillage (chambre, chemin, maj_le) VALUES (?, ?, ?) "
+                              "ON CONFLICT(chambre) DO UPDATE SET chemin = excluded.chemin, maj_le = excluded.maj_le",
+                              (annonce["chambre"], reponse["chemin"][:200],
+                               datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+
+def _page_sillage(chambre: str) -> str:
+    l = ETAT["base"].ligne("SELECT chemin FROM pages_sillage WHERE chambre = ?", (chambre,))
+    return l["chemin"] if l else ""
+
+
 def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=None) -> None:
     """Construit tout l'état de l'appli. Les tests passent un faux HA et de faux abonnés."""
     cfg.data.mkdir(parents=True, exist_ok=True)
@@ -73,14 +101,17 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=No
     if abonnes_applis is None:
         abonnes_applis = [
             AbonneAppli("gazette", "Gazette", adresse(cfg.gazette_url, "Gazette"), maison.jeton_a_envoyer),
-            AbonneAppli("sillage", "Sillage", adresse(cfg.sillage_url, "Sillage"), maison.jeton_a_envoyer),
+            AbonneAppli("sillage", "Sillage", adresse(cfg.sillage_url, "Sillage"), maison.jeton_a_envoyer,
+                        apres=_noter_page_sillage),
             AbonneAppli("carnet", "carnet", adresse(cfg.carnet_url, "carnet"), maison.jeton_a_envoyer),
         ]
     abonnes = [AbonneCalendrier(ha, chambres, base), AbonneJetons(ha, chambres, base, horloge=horloge),
                *abonnes_applis]
     annonces = Annonces(base, abonnes, lecture_seule=lambda: cfg.lecture_seule)
     registre = Registre(base, chambres, annonces, horloge=horloge)
+    registre.immich_de = _immich_de
     annonces.registre = registre
+    ETAT["annuaire"] = annuaire
     ETAT.update(cfg=cfg, base=base, chambres=chambres, ha=ha, carnet=carnet, annonces=annonces, registre=registre,
                 abonnes={a.nom: a for a in abonnes},
                 sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
@@ -336,8 +367,46 @@ def _fiche(sejour_id: str) -> dict:
 
 
 @app.get("/api/sejours/{sejour_id}")
-def api_sejour(sejour_id: str):
-    return _fiche(sejour_id)
+def api_sejour(request: Request, sejour_id: str):
+    s = _fiche(sejour_id)
+    chemin = _page_sillage(s["chambre"])
+    adresse = ""
+    if chemin and ETAT.get("annuaire") is not None:
+        adresse = ETAT["annuaire"].adresse("Sillage", prive=maison.est_prive(request.url.hostname or ""))
+    adresse = adresse or (ETAT["cfg"].sillage_url or "")
+    s["sillage"] = {"chemin": chemin, "lien": (adresse.rstrip("/") + chemin) if chemin and adresse else ""}
+    return s
+
+
+@app.get("/api/sejours/{sejour_id}/gazette")
+def api_gazette(sejour_id: str):
+    """Le journal de chaque invité (Gazette ou La Récidive), lu chez Gazette ; Yves n'a pas besoin d'un accès à Gazette."""
+    ETAT["registre"].sejour(sejour_id)                           # 404 si inconnu
+    g = ETAT["abonnes"].get("gazette")
+    if g is None or not g.relie():
+        return {"invites": [], "erreur": "Gazette n'est pas reliée."}
+    try:
+        return {"invites": (g.lire(f"/registre/sejours/{sejour_id}/journal") or {}).get("invites") or [], "erreur": ""}
+    except RuntimeError as exc:
+        msg = str(exc)
+        if "404" in msg:
+            msg = "Gazette n'a pas encore reçu ce séjour."
+        return {"invites": [], "erreur": msg}
+
+
+@app.get("/api/sejours/{sejour_id}/gazette/{rang}.pdf")
+def api_gazette_pdf(sejour_id: str, rang: int):
+    """Le PDF approuvé, relayé tel quel (Registre n'en garde pas de copie)."""
+    ETAT["registre"].sejour(sejour_id)
+    g = ETAT["abonnes"].get("gazette")
+    if g is None or not g.relie():
+        raise HTTPException(503, "Gazette n'est pas reliée.")
+    try:
+        contenu, _ = g.lire(f"/registre/sejours/{sejour_id}/journal/{int(rang)}.pdf", brut=True, delai=60)
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return Response(contenu, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="journal-{sejour_id[-6:]}-{int(rang) + 1}.pdf"'})
 
 
 @app.post("/api/sejours")
@@ -523,10 +592,11 @@ def _completer_pour_ha(etat: dict) -> None:
             immich = {p["personne_id"]: p.get("immich_id") or "" for p in cn.personnes()}
         except ErreurCarnet:
             pass
-    for ch in etat["chambres"].values():
+    for cle_, ch in etat["chambres"].items():
         for inv in ch["invites"]:
             inv["immich_id"] = immich.get(inv.get("personne_id") or "", "")
         ch["aliments"] = aliments_de_chambre(cn, ch["invites"])
+        ch["sillage"] = _page_sillage(cle_) if ch["invites"] else ""     # chemin de la page d'invitation (Sillage)
 
 
 @app.post("/ha/sejours")

@@ -185,10 +185,24 @@ class AbonneJetons:
 class AbonneAppli:
     """Gazette, Sillage, carnet : PUT <adresse>/registre/sejours/<id> avec le jeton commun."""
 
-    def __init__(self, nom: str, libelle: str, adresse, jeton, ouvrir=None):
+    def __init__(self, nom: str, libelle: str, adresse, jeton, ouvrir=None, apres=None):
         self.nom, self.libelle = nom, libelle
         self._adresse, self._jeton = adresse, jeton          # fonctions : relues à chaque envoi
         self._ouvrir = ouvrir or urllib.request.urlopen
+        self._apres = apres                                  # 0.4.0 : (annonce, réponse) → rien (chemin de Sillage)
+
+    def lire(self, chemin: str, brut: bool = False, delai: int = 10):
+        """0.4.0 : GET <adresse><chemin> avec le jeton commun (journal de Gazette pour la fiche). `brut` : octets."""
+        req = urllib.request.Request(f"{self.adresse()}{chemin}",
+                                     headers={"Authorization": f"Bearer {self._jeton()}"})
+        try:
+            with self._ouvrir(req, timeout=delai) as r:       # noqa: S310 — adresse de l'annuaire
+                corps = r.read()
+                return (corps, r.headers.get("Content-Type", "")) if brut else json.loads(corps.decode() or "null")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"{self.libelle} a répondu HTTP {exc.code}") from exc
+        except OSError as exc:
+            raise RuntimeError(f"{self.libelle} injoignable ({exc.__class__.__name__})") from exc
 
     def adresse(self) -> str:
         return (self._adresse() or "").rstrip("/")
@@ -211,6 +225,8 @@ class AbonneAppli:
         recue = corps.get("version_recue") if isinstance(corps, dict) else None
         if not isinstance(recue, int) or isinstance(recue, bool):
             raise RuntimeError(f"{self.libelle} n'a pas accusé (version_recue absente)")
+        if self._apres:
+            self._apres(annonce, corps)
         return recue
 
     def essai(self) -> tuple[bool, str]:

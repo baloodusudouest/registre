@@ -23,6 +23,7 @@
   let album = $state('')
   let personnes = $state([])
   let alimentation = $state(null)        // [{nom, personne_id, etat, aliments, a_jour}] lu chez carnet
+  let gazette = $state(null)             // {invites: [{nom, journal, etat, pdf}], erreur} lu chez Gazette
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
 
@@ -31,10 +32,22 @@
       s = await api.get('/api/sejours/' + encodeURIComponent(id))
       erreur = ''
       lireAliments()
+      lireGazette()
     } catch (err) {
       erreur = err.message
     }
   }
+
+  async function lireGazette() {
+    try {
+      gazette = await api.get(`/api/sejours/${encodeURIComponent(id)}/gazette`)
+    } catch (err) {
+      gazette = { invites: [], erreur: err.message }
+    }
+  }
+
+  const ETATS_JOURNAL = { approuve: 'Approuvée', a_relire: 'À relire dans Gazette', en_preparation: 'En préparation',
+    a_preparer: 'À préparer', vide: 'Pas encore préparée', sans_fiche: 'Pas de fiche dans Gazette' }
 
   async function lireAliments() {
     try {
@@ -251,6 +264,38 @@
           </p>
         {/if}
       </div>
+    </section>
+
+    <!-- Gazette et Sillage -->
+    <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-journaux">
+      <h2 id="b-journaux" class="mb-3 font-medium">Gazette et Sillage</h2>
+      {#if gazette === null}
+        <p class="text-sm text-muted-foreground">Lecture de Gazette…</p>
+      {:else if gazette.erreur}
+        <p class="text-sm text-muted-foreground">{gazette.erreur}</p>
+      {:else}
+        <ul class="flex flex-col gap-2 text-sm" data-gazette>
+          {#each gazette.invites as g, i}
+            <li class="flex flex-wrap items-baseline justify-between gap-2">
+              <span>{g.nom} · {g.journal === 'recidive' ? `La Récidive n° ${g.numero}` : 'La Gazette'}</span>
+              {#if g.pdf}
+                <a class="text-primary underline-offset-4 hover:underline" target="_blank" rel="noreferrer"
+                  href={`/api/sejours/${encodeURIComponent(id)}/gazette/${i}.pdf`}>Ouvrir le PDF</a>
+              {:else}
+                <span class="text-xs text-muted-foreground">{ETATS_JOURNAL[g.etat] ?? g.etat}</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <p class="mt-4 border-t pt-4 text-sm">
+        {#if s.sillage?.lien}
+          <a class="text-primary underline-offset-4 hover:underline" href={s.sillage.lien} target="_blank" rel="noreferrer">
+            Page Sillage de la chambre</a>
+        {:else}
+          <span class="text-muted-foreground">Pas encore de page Sillage pour la chambre.</span>
+        {/if}
+      </p>
     </section>
 
     <!-- Annonces -->
