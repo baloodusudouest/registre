@@ -4,6 +4,8 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
+> **0.6.1 (12/12/2026)** : icônes PNG refaites depuis `icone.svg` (c'étaient celles du socle). Jamais essayé sur la vraie installation.
+
 ## État (12/12/2026) — 0.6.0, calendrier des dates et deuxième invité sur une page
 
 Fait : séjours, annonces, HA (sonde), carnet (0.3.0), Gazette et Sillage (0.4.0), invitation et porte-carte (0.5.0),

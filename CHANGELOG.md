@@ -1,5 +1,8 @@
 # Journal des versions — Registre
 
+## 0.6.1 — 12 décembre 2026 (icônes de l'écran d'accueil)
+- **Audit « 20 signes » du 12/12/2026** : `icone-180.png` et `icone-512.png` étaient octet pour octet celles du socle ; l'écran d'accueil de l'iPhone montrait donc l'icône du socle. Refaites depuis `icone.svg` (bandes de séjour vertes). Test `tests/test_icones.py`. **Jamais essayé sur la vraie installation** (ajouter de nouveau Registre à l'écran d'accueil pour voir la nouvelle icône : iOS garde l'ancienne).
+
 ## 0.6.0 — 12 décembre 2026
 
 Dates en deux clics et deuxième invité sur la même page (demandes de Julien). **Jamais essayé sur la vraie installation.**
