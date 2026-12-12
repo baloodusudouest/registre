@@ -49,8 +49,7 @@
 
 <div class="mt-2 flex flex-col gap-2 text-sm" data-aliments={invite.personne_id}>
   {#if invite.etat === 'sans_fiche'}
-    <p class="text-muted-foreground">Pas de fiche carnet : allergies non vérifiées. Choisis la personne dans
-      « Modifier les invités » pour lire son alimentation.</p>
+    <p class="text-muted-foreground">Pas de fiche carnet : allergies non vérifiées.{modifiable ? ' Choisis la personne dans « Modifier les invités » pour lire son alimentation.' : ''}</p>
   {:else if invite.etat === 'pas_relie'}
     <p class="text-muted-foreground">carnet n'est pas relié : alimentation non lue.</p>
   {:else if !aliments}

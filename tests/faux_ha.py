@@ -54,16 +54,21 @@ class FauxHA:
         self._verifier("evenements", calendrier)
         sortie = []
         for e in self.calendriers.get(calendrier, {}).values():
-            a, f = date.fromisoformat(e["start"]["date"]), date.fromisoformat(e["end"]["date"])
+            a = date.fromisoformat((e["start"].get("date") or e["start"]["dateTime"])[:10])
+            f = date.fromisoformat((e["end"].get("date") or e["end"]["dateTime"])[:10])
             if a < fin and f > debut:
                 sortie.append(dict(e))
         return sortie
 
-    def modifier_evenement(self, calendrier, uid, titre, description, arrivee, depart):
+    def modifier_evenement(self, calendrier, uid, titre, description, arrivee, depart, location=""):
         self._verifier("modifier_evenement", calendrier, uid)
         cal = self.calendriers.get(calendrier, {})
         if uid not in cal:
             raise ErreurHA("websocket calendar/event/update : failed", statut=400)
+        # comme HA : un champ non envoyé (location vide) est effacé ; Registre doit donc le recopier
+        cal[uid].pop("location", None)
+        if location:
+            cal[uid]["location"] = location
         cal[uid].update(summary=titre, description=description, start={"date": arrivee.isoformat()},
                         end={"date": dates.fin_exclusive(depart).isoformat()})
 
@@ -74,6 +79,25 @@ class FauxHA:
             raise ErreurHA("websocket calendar/event/delete : failed An error occurred while deleting the event",
                            statut=400)
         del cal[uid]
+
+    # 0.7.0 : évènements d'un ancien calendrier (posés à la main, sans Registre) ------------------------------
+    def ajouter_evenement(self, calendrier, titre, debut: str, fin_exclusive: str, description="",
+                          heure: bool = False, rrule: str | None = None, uid: str | None = None,
+                          location: str = "") -> str:
+        """Évènement « d'avant Registre ». Journée entière par défaut (fin exclusive, comme HA) ; `heure` : à heure
+        donnée ; `rrule` : évènement répété. Rend l'uid."""
+        uid = uid or f"uid-{next(self._n)}"
+        if heure:
+            start, end = {"dateTime": f"{debut}T10:00:00+01:00"}, {"dateTime": f"{fin_exclusive}T11:00:00+01:00"}
+        else:
+            start, end = {"date": debut}, {"date": fin_exclusive}
+        ev = {"uid": uid, "summary": titre, "description": description, "start": start, "end": end}
+        if rrule:
+            ev["rrule"] = rrule
+        if location:
+            ev["location"] = location
+        self.calendriers.setdefault(calendrier, {})[uid] = ev
+        return uid
 
     # jetons ----------------------------------------------------------------
     def creer_jeton(self, utilisateur, nom, debut, fin, tableau, uid):
@@ -90,6 +114,17 @@ class FauxHA:
         if self.reponses_perdues > 0:
             self.reponses_perdues -= 1
             raise ErreurHA("Home Assistant injoignable (TimeoutError)")
+
+    def jeton_de_chambre(self, utilisateur, nom_chambre, arrivee, depart, exclus=()):
+        self._verifier("jeton_de_chambre", utilisateur)
+        if not self.admin:
+            return None
+        for t in self.tokens:
+            if t["uid"] in exclus or t["user"] != utilisateur:
+                continue
+            if dates.jours_du_jeton(t["start_date"], t["end_date"]) == (arrivee, depart):
+                return {"uid": t["uid"], "nom": t["name"]}
+        return None
 
     def jeton_existe(self, uid):
         self._verifier("jeton_existe", uid)

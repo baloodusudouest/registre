@@ -39,10 +39,26 @@ export function quand(horodatage) {
   const d = new Date(horodatage)
   return d.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
+// « 12/08 » et « 12/08 → 15/08 · 4 j » : tableaux et listes étroites (iPhone)
+export function bref(isoJour) {
+  const [a, m, j] = isoJour.split('-')
+  return `${j}/${m}/${a.slice(2)}`
+}
+export function periodeCourte(a, d) {
+  return `${bref(a)} → ${bref(d)} · ${ecart(a, d) + 1} j`
+}
+export function annee(isoJour) {
+  return Number(isoJour.slice(0, 4))
+}
+export function lu(horodatage) {
+  if (!horodatage) return ''
+  return new Date(horodatage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+}
 export const ETATS = { reserve: 'Réservé', en_cours: 'En cours', termine: 'Terminé', annule: 'Annulé' }
 export const QUOI = {
   cree: 'Séjour créé', dates_modifiees: 'Dates modifiées', raccourci: 'Séjour raccourci', annule: 'Séjour annulé',
   termine: 'Séjour terminé', en_cours: 'Arrivée du jour', arrivee: 'Arrivée notée', album: "Lien d'album",
-  invites_modifies: 'Invités modifiés',
+  invites_modifies: 'Invités modifiés', test: 'Marqué comme test', test_retire: 'Marque « test » retirée',
+  invite_rattache: 'Invité relié à carnet',
 }
 export const noms = (s) => s.invites.map((i) => i.nom).join(' & ')

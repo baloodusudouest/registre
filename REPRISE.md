@@ -4,6 +4,8 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
+> **0.7.0 (12/12/2026)** : séjours passés, chambres, personnes, souvenirs, reprise des calendriers de HA (dossier v0.2 et contrat du 12/12/2026 ; livraison d'un seul coup avec Gazette 0.34.0, Sillage 0.29.0, carnet 3.13.0, Registre en dernier). **Jamais essayé sur la vraie installation** : tout est essayé avec de faux services (`tests/faux_ha.py`, `faux_abonne.py` : FauxGazette et FauxSillage, `faux_carnet.py`).
+
 > **0.6.2 (12/12/2026)** : liste des séjours vide avec « Noter un séjour » sur place (composant `Vide` du socle 0.13.0). Jamais essayé sur la vraie installation.
 
 > **0.6.1 (12/12/2026)** : icônes PNG refaites depuis `icone.svg` (c'étaient celles du socle). Jamais essayé sur la vraie installation.
@@ -16,14 +18,33 @@ calendrier en deux clics et Nouveau séjour sur une seule page (0.6.0 : `lib/com
 9090) ; écrit dans HA avant la bascule (réserver dans Registre, plus dans la carte de HA).
 **Jamais essayé sur la vraie installation.**
 
+## 0.7.0 : où est quoi
+
+- `app/reprise.py` (reprise, classement, « Invités à rattacher », « Évènements à vérifier »), `ha.poser_marqueur`,
+  `sejours.reprendre / marquer_test / rattacher_invite / lit_libre_reprise`, `vues.py` (frise, passés, tableau des
+  chambres, annuaire), `lectures.py` (cache 10 min, miniatures), routes dans `main.py` (bloc « 0.7.0 »).
+- Ordre de mise en service : Gazette, Sillage et carnet d'abord (ils annoncent `capacites` dans `/health`), Registre en
+  dernier ; copie de `registre.db` et du `.ics` de HA ; puis Réglages > « Lancer la reprise des séjours » (maître).
+  Une annonce `repris` ou `test` attend (« en attente de version », sans alerte) tant qu'un abonné n'annonce pas les deux capacités.
+- Avant la mise en service, une sonde reste à faire : lire les 3 calendriers sur toute leur durée, essayer
+  `calendar/event/update` sur un ancien évènement d'essai, regarder ce que contiennent vraiment les mots du livre d'or.
+
+## Jamais essayé sur la vraie installation (0.7.0)
+
+Tout. En particulier : l'adoption d'un jeton existant (`list_users`) et la réutilisation de l'évènement d'origine par l'abonné calendrier ; la copie `registre.db` sur le vrai dossier de données ; la lecture de calendriers sur 8 ans (tranches de 366 jours, début réglable à 2018-01-01) ;
+`calendar/event/update` pour le marqueur sur d'anciens évènements ; le découpage des titres (« & », « + », « , », « ; »,
+« et ») et le suffixe « (dates) » sur les vrais titres ; l'index des noms de carnet (champ `nom`, comparaison sans
+accents ni casse) ; les vraies routes `/registre/…` de Gazette, Sillage et carnet ; la redirection vers la page Sillage
+(adresse de l'annuaire) ; les miniatures webp d'Immich ; le débit des ~200 annonces repris par lots de 30.
+
 ## Prochaines tranches (dans l'ordre)
 
 1. ~~carnet~~ (0.3.0). Reste pour la reprise : « Invités à rattacher » (noms libres repris de HA).
 2. ~~Gazette et Sillage~~ (0.4.0 ; Gazette 0.33, Sillage 0.28, carnet 3.11).
 3. ~~Accès~~ (0.5.0 : invitation, porte-carte chevalet).
-4. **Reprise au premier démarrage** (séjours en cours et à venir lus dans HA, marqueur écrit, jetons rattachés,
-   aucune annonce, « Invités à rattacher », profils de HA non perdus), comparaison du miroir chaque nuit (02:30).
-   Les jetons déjà présents n'ont pas l'uid de Registre : les rattacher par `list_users` (jeton administrateur).
+4. ~~Reprise au premier démarrage~~ : remplacée par la reprise de TOUS les séjours (0.7.0, lancée à la main). Reste :
+   comparaison du miroir chaque nuit (02:30) ; jetons déjà présents (sans l'uid de Registre) à rattacher par `list_users`
+   (jeton administrateur) : voir la décision A (adoption ou « Jetons à rattacher »).
 5. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
 
 ## Pièges
@@ -31,6 +52,27 @@ calendrier en deux clics et Nouveau séjour sur une seule page (0.6.0 : `lib/com
 - Calendrier : `occupation.js` doit rester d'accord avec `sejours.lit_libre` / `_occupe` (départ inclus, un lit sur
   toute la période). S'ils divergent, le serveur refuse quand même : jamais d'écrasement.
 
+- Décisions de Julien du 12/12/2026 : (A) arrivée ET départ passés = séjour « repris » (annoncé à Gazette, Sillage et
+  carnet seulement) ; en cours ou à venir = séjour NORMAL (`repris = 0`), annoncé à tous, évènement d'origine rattaché et
+  réutilisé par l'abonné calendrier (repéré par `ha_uid`, jamais recopié) ; jetons : adoption d'un jeton existant avec
+  le jeton administrateur, sinon rien de créé et tuile « Jetons à rattacher » ; (B) annuler ou déplacer un séjour issu
+  d'un évènement met l'évènement à jour ou le supprime (titre, description, lieu gardés ; série jamais touchée) ;
+  (C) copie de `registre.db` avant la reprise, copie ratée = refus.
+- B ne joue pas pour un séjour « repris » (passé) : un séjour terminé ne s'annule ni ne se déplace. Il joue pour les séjours
+  issus d'un évènement en cours ou à venir. Les séjours repris ne reçoivent ni calendrier ni jetons.
+- Clé d'un évènement : (calendrier, uid, "") ; le début n'est rempli que pour une occurrence de série. Changer les dates
+  d'un évènement dans HA après la reprise ne crée donc pas de doublon (le séjour de Registre ne suit pas : Registre est maître).
+- Doublon probable : même chambre, mêmes dates et un invité en commun (nom normalisé ou `personne_id`) : « à vérifier »,
+  jamais sur le lit 2. Un séjour issu de la reprise (`cree_par = 'reprise'`) dont un invité reste en nom libre est dans
+  « Invités à rattacher » jusqu'à « Relier à carnet » ou « Garder en nom libre ».
+- `ha.jeton_de_chambre` lit les champs `user`, `name`, `start_date`, `end_date`, `uid` de `list_users` : jamais essayé sur le vrai HA.
+- La copie `registre-avant-reprise-*.db` n'est jamais purgée par Registre (à ranger à la main).
+- Lecture seule : les nouveaux gestes (reprise, test, rattacher, corriger le numéro, écarter) sont refusés (409), plus
+  strict que les gestes de séjours existants (qui restent locaux).
+- Les clés `ha_*` d'un séjour repris sont internes : jamais dans l'API ni dans l'annonce. Un évènement qui porte déjà le
+  marqueur d'un séjour de Registre n'est pas repris (sa clé est notée).
+- La page Sillage des Souvenirs passe par `/api/sejours/{id}/sillage` (redirection) : aucune adresse de Sillage dans les
+  réponses JSON. La fiche (onglet Séjour) garde le lien historique `sillage.lien` de la 0.4.0.
 - Un seul worker uvicorn (tâches de fond et verrous en mémoire).
 - `maison.py` et `$lib/services/` sont des copies signées du socle : ne pas les retoucher ici.
 - Les jetons : une ligne `demande` (avec son `custom_token`) est écrite AVANT `create_token` ; une réponse perdue

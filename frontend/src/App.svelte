@@ -1,10 +1,12 @@
 <script>
   // Navigation commune (socle) : rail à gauche sur PC, barre d'icônes collée en bas sur iPhone.
-  // Entrées de Registre : Séjours (écran de travail), À traiter, Connexion (services), Réglages.
+  // Entrées de Registre : Séjours (écran de travail), Chambres, Personnes, À traiter, Connexion (services), Réglages.
   // Écrans sans onglet : #/sejour/<id> (fiche), #/nouveau (assistant).
   import { onMount } from 'svelte'
   import { fly } from 'svelte/transition'
   import CalendarRange from '@lucide/svelte/icons/calendar-range'
+  import BedDouble from '@lucide/svelte/icons/bed-double'
+  import Users from '@lucide/svelte/icons/users'
   import Inbox from '@lucide/svelte/icons/inbox'
   import Network from '@lucide/svelte/icons/network'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
@@ -16,9 +18,14 @@
   import ATraiter from './pages/ATraiter.svelte'
   import Services from '$lib/services/Services.svelte'
   import Reglages from './pages/Reglages.svelte'
+  import Chambres from './pages/Chambres.svelte'
+  import Personnes from './pages/Personnes.svelte'
+  import Personne from './pages/Personne.svelte'
 
   const onglets = [
     { page: 'sejours', nom: 'Séjours', icone: CalendarRange },
+    { page: 'chambres', nom: 'Chambres', icone: BedDouble },
+    { page: 'personnes', nom: 'Personnes', icone: Users },
     { page: 'a-traiter', nom: 'À traiter', icone: Inbox },
     { page: 'connexion', nom: 'Connexion', icone: Network },
     { page: 'reglages', nom: 'Réglages', icone: SlidersHorizontal },
@@ -33,9 +40,10 @@
     const [page, id] = location.hash.replace(/^#\/?/, '').split('/')
     if (page === 'sejour' && id) return { page: 'sejour', id }
     if (page === 'nouveau') return { page: 'nouveau' }
+    if (page === 'personne' && id) return { page: 'personne', id: decodeURIComponent(id) }
     return { page: onglets.some((o) => o.page === page) ? page : 'sejours' }
   }
-  const actif = $derived(route.page === 'sejour' || route.page === 'nouveau' ? 'sejours' : route.page)
+  const actif = $derived(route.page === 'sejour' || route.page === 'nouveau' ? 'sejours' : route.page === 'personne' ? 'personnes' : route.page)
 
   async function verifier() {
     try {
@@ -49,7 +57,7 @@
 
   async function compter() {
     try {
-      const t = (await api.get('/api/a-traiter')).tuiles
+      const t = (await api.get('/api/a-traiter?rapide=1')).tuiles.filter((x) => !x.lecture_seule)
       aTraiter = t.reduce((n, x) => n + x.nombre, 0)
     } catch { /* l'écran le dira */ }
   }
@@ -110,6 +118,12 @@
             <Fiche id={route.id} {session} onchange={compter} />
           {:else if route.page === 'nouveau'}
             <Nouveau />
+          {:else if route.page === 'chambres'}
+            <Chambres />
+          {:else if route.page === 'personnes'}
+            <Personnes />
+          {:else if route.page === 'personne'}
+            <Personne cle={route.id} {session} />
           {:else if route.page === 'a-traiter'}
             <ATraiter {session} onchange={compter} />
           {:else if route.page === 'connexion'}

@@ -107,11 +107,14 @@ class HomeAssistant:
         return rep if isinstance(rep, list) else []
 
     def modifier_evenement(self, calendrier: str, uid: str, titre: str, description: str, arrivee: date,
-                           depart: date) -> None:
-        self._ws({"type": "calendar/event/update", "entity_id": calendrier, "uid": uid, "event": {
-            "summary": titre, "description": description,
-            "dtstart": arrivee.isoformat(), "dtend": dates.fin_exclusive(depart).isoformat(),
-        }})
+                           depart: date, location: str = "") -> None:
+        """Met à jour un évènement en journée entière. `location` : recopié tel que lu (0.7.0) pour que la mise à
+        jour ne l'efface pas ; omis s'il est vide."""
+        evenement = {"summary": titre, "description": description,
+                     "dtstart": arrivee.isoformat(), "dtend": dates.fin_exclusive(depart).isoformat()}
+        if location:
+            evenement["location"] = location
+        self._ws({"type": "calendar/event/update", "entity_id": calendrier, "uid": uid, "event": evenement})
 
     def supprimer_evenement(self, calendrier: str, uid: str) -> None:
         self._ws({"type": "calendar/event/delete", "entity_id": calendrier, "uid": uid})
@@ -134,6 +137,26 @@ class HomeAssistant:
                 if isinstance(t, dict):
                     sortie.append(t)
         return sortie
+
+    def jeton_de_chambre(self, utilisateur: str, nom_chambre: str, arrivee: date, depart: date,
+                         exclus=()) -> dict | None:
+        """0.7.0 (reprise) : un jeton d'invité déjà présent dans HA pour cet utilisateur et exactement ces jours
+        (jeton administrateur, `list_users`). Rend {"uid", "nom"} ou None. Jamais essayé sur le vrai HA : les champs
+        lus sont ceux de l'attribut « tokens » (name, user, start_date, end_date, uid)."""
+        if not self.peut_supprimer_jetons():
+            return None
+        for t in self._jetons_admin():
+            uid = str(t.get("uid") or "")
+            if not uid or uid in exclus:
+                continue
+            proprietaire = str(t.get("user") or t.get("username") or "")
+            if proprietaire and proprietaire != utilisateur:
+                continue
+            if not proprietaire and nom_chambre not in str(t.get("name") or ""):
+                continue
+            if dates.jours_du_jeton(str(t.get("start_date") or ""), str(t.get("end_date") or "")) == (arrivee, depart):
+                return {"uid": uid, "nom": str(t.get("name") or "")}
+        return None
 
     def jeton_existe(self, uid: str) -> bool | None:
         """Vrai / faux si on peut le savoir (jeton administrateur), None sinon."""
@@ -183,3 +206,27 @@ def jour_evenement(valeur) -> date | None:
         return dates.jour(str(valeur)) if valeur else None
     except ValueError:
         return None
+
+
+def poser_marqueur(ha, calendrier: str, ev: dict, sejour_id: str) -> str:
+    """Fonction DÉDIÉE au marqueur « registre:<id> » sur un ancien évènement (reprise, 0.7.0). Rend :
+    « pose » (écrit), « deja » (déjà là), « repete » (série répétée : jamais touchée), « heure » (évènement à
+    heure donnée : le type de date ne change jamais, rien n'est écrit).
+    Garde le titre tel quel, ajoute UNE ligne à la description (celle d'origine reste), repasse les mêmes dates en
+    journée entière. Peut lever ErreurHA (l'appelant le note et continue : le marqueur n'est qu'un second contrôle)."""
+    if ev.get("rrule") or ev.get("recurrence_id"):
+        return "repete"
+    marq = f"registre:{sejour_id}"
+    description = str(ev.get("description") or "")
+    if marq in (l.strip() for l in description.splitlines()):
+        return "deja"
+    debut, fin = ev.get("start"), ev.get("end")
+    if not (isinstance(debut, dict) and "date" in debut and isinstance(fin, dict) and "date" in fin):
+        return "heure"
+    a, f = jour_evenement(debut), jour_evenement(fin)
+    if a is None or f is None or not ev.get("uid"):
+        return "heure"
+    nouvelle = (description.rstrip("\n") + "\n" if description.strip() else "") + marq
+    ha.modifier_evenement(calendrier, ev["uid"], str(ev.get("summary") or ""), nouvelle, a, dates.depart_inclus(f),
+                          location=str(ev.get("location") or ""))
+    return "pose"

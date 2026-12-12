@@ -2,7 +2,7 @@
   // Réglages : ce qui n'est pas un service. Le maître y trouve les chambres, « Terminer tous les séjours »
   // (remplace le bouton de réinitialisation de Home Assistant) et le journal des écritures ; l'hôte, la version
   // et la déconnexion seulement.
-  import { onMount } from 'svelte'
+  import { onMount, onDestroy } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { quand } from '$lib/format.js'
@@ -19,8 +19,37 @@
   let phrases = $state({})
   const BALISES = ['{prenoms}', '{maison}', '{chambre}', '{dates}', '{lien_acces}', '{wifi_ssid}', '{wifi_mdp}']
 
+  // 0.7.0 : reprise de tous les séjours depuis les calendriers de HA (lancée à la main, maître seulement)
+  let reprise = $state(null)             // {reprise: {etat, chambre, chambres_faites, chambres_total, rapport…}, lecture_seule, ha_relie, depuis_defaut}
+  let depuis = $state('')
+  let confirmerReprise = $state(false)
+  let sonde
+
+  async function lireReprise() {
+    try {
+      reprise = await api.get('/api/reprise')
+      if (!depuis) depuis = reprise.depuis_defaut
+      clearTimeout(sonde)
+      if (reprise.reprise.etat === 'en_cours') sonde = setTimeout(lireReprise, 1500)
+    } catch (err) {
+      message = err.message
+    }
+  }
+
+  async function lancerReprise() {
+    confirmerReprise = false
+    try {
+      await api.post('/api/reprise', { depuis })
+      await lireReprise()
+    } catch (err) {
+      message = err.message
+    }
+  }
+  onDestroy(() => clearTimeout(sonde))
+
   async function lire() {
     if (!maitre) return
+    lireReprise()
     try {
       chambres = await api.get('/api/chambres')
       ecritures = (await api.get('/api/journal')).ecritures
@@ -106,6 +135,49 @@
           </fieldset>
           <Button type="submit" class="self-start">Enregistrer l'invitation</Button>
         </form>
+      </section>
+    {/if}
+
+    {#if reprise}
+      <section class="rounded-2xl border bg-card p-5 md:col-span-2" aria-labelledby="r-reprise" data-reprise>
+        <h2 id="r-reprise" class="mb-3 font-medium">Reprise depuis Home Assistant</h2>
+        <p class="mb-3 max-w-prose text-sm text-muted-foreground">Lit tous les séjours des calendriers des chambres (passés, en cours et à venir)
+          et les note dans Registre. Les évènements douteux (à heure donnée, répétés, titre vide, plus de quatre noms,
+          chevauchements) ne deviennent jamais des séjours : ils vont dans « À traiter ». 
+          Les séjours déjà finis sont « repris » ; ceux en cours ou à venir deviennent des séjours normaux, avec l'évènement de HA rattaché. Registre copie lui-même <code>registre.db</code> juste avant (copie ratée : pas de reprise) ; pense à la copie du fichier <code>.ics</code> de Home Assistant. Relancer ne crée jamais de doublon.</p>
+        {#if reprise.lecture_seule}
+          <p class="text-sm text-muted-foreground" role="status">Mode lecture seule : la reprise n'écrit rien et ne se lance pas.</p>
+        {:else if !reprise.ha_relie}
+          <p class="text-sm text-muted-foreground" role="status">Home Assistant n'est pas relié : rien à reprendre.</p>
+        {:else if reprise.reprise.etat === 'en_cours'}
+          <p class="text-sm" role="status">Reprise en cours : chambre {reprise.reprise.chambre || '…'} ({reprise.reprise.chambres_faites}/{reprise.reprise.chambres_total}).</p>
+        {:else}
+          <label class="mb-3 flex max-w-xs flex-col gap-1 text-sm">Lire à partir du
+            <input type="date" bind:value={depuis} class="h-10 rounded-lg border border-input bg-transparent px-3" />
+          </label>
+          {#if confirmerReprise}
+            <div class="flex flex-wrap gap-2">
+              <Button onclick={lancerReprise}>Oui, copies faites : lancer la reprise</Button>
+              <Button variant="ghost" onclick={() => (confirmerReprise = false)}>Laisser</Button>
+            </div>
+          {:else}
+            <Button variant="outline" onclick={() => (confirmerReprise = true)}>Lancer la reprise des séjours</Button>
+          {/if}
+        {/if}
+        {#if reprise.reprise.etat === 'erreur'}
+          <p class="mt-3 text-sm text-destructive" role="alert">La reprise s'est arrêtée : {reprise.reprise.message}. Relance-la : elle reprend où elle s'est arrêtée.</p>
+        {/if}
+        {#if reprise.reprise.rapport}
+          {@const r = reprise.reprise.rapport}
+          <ul class="mt-4 flex flex-col gap-1 text-sm" data-rapport>
+            <li>{r.crees} séjour{r.crees > 1 ? 's' : ''} repris, {r.deja} déjà connu{r.deja > 1 ? 's' : ''}.</li>
+            <li>{r.a_verifier} évènement{r.a_verifier > 1 ? 's' : ''} à vérifier dont {r.chevauchements} chevauchement{r.chevauchements > 1 ? 's' : ''} et {r.doublons} doublon{r.doublons > 1 ? 's' : ''} probable{r.doublons > 1 ? 's' : ''}.</li>
+            <li>{r.invites_a_rattacher} invité{r.invites_a_rattacher > 1 ? 's' : ''} à rattacher à carnet.</li>
+            <li>Copie de sécurité faite avant la reprise : <code class="break-all">{r.copie}</code> (dossier de données).</li>
+            <li>Marqueur posé sur {r.marqueurs_poses} évènement{r.marqueurs_poses > 1 ? 's' : ''}, {r.marqueurs_non_poses} non posé{r.marqueurs_non_poses > 1 ? 's' : ''}.</li>
+            {#each r.erreurs as e}<li class="text-destructive">{e.chambre ? e.chambre + ' : ' : ''}{e.message}</li>{/each}
+          </ul>
+        {/if}
       </section>
     {/if}
 

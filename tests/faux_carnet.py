@@ -16,6 +16,8 @@ class FauxCarnet:
         self.alim = {"p-alice": {"allergies": ["arachide"], "intolerances": [], "non_aimes": ["céleri"],
                                  "plaisirs": ["chips au vinaigre"], "note": "café serré", "aucune": False}}
         self.appels: list[tuple] = []
+        self.livres_or: dict[str, list[dict]] = {}      # 0.7.0 : id de séjour → mots rendus par carnet
+        self.mots_sans_sejour: list[dict] = []
         self._dernier: dict[str, dict] = {}
 
     def relie(self) -> bool:
@@ -64,6 +66,16 @@ class FauxCarnet:
             a[k] += [x for x in ajouts.get(k, []) if x.casefold() not in {y.casefold() for y in a[k]}]
         self._dernier[pid] = self._lire(pid)
         return self._dernier[pid]
+
+    def livre_or(self, sejour_id):
+        self._verifier("livre_or", sejour_id)
+        if sejour_id not in self.livres_or:
+            raise ErreurCarnet("carnet a répondu HTTP 404", statut=404)
+        return list(self.livres_or[sejour_id])
+
+    def livre_or_sans_sejour(self):
+        self._verifier("livre_or_sans_sejour")
+        return list(self.mots_sans_sejour)
 
     def essai(self):
         return (not self.panne, "faux carnet")

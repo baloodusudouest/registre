@@ -7,7 +7,10 @@ Règles :
 - chaque changement : version + 1, une ligne d'historique (avant, après, auteur) et une annonce à chaque abonné
   (calendrier de HA, jetons, Gazette, Sillage, carnet) dans la même transaction ;
 - jamais d'écrasement : deux séjours ne partagent jamais un jour sur le même lit ;
-- séjour affiché d'une chambre : celui en cours (arrivée ≤ aujourd'hui ≤ départ), sinon le prochain.
+- séjour affiché d'une chambre : celui en cours (arrivée ≤ aujourd'hui ≤ départ), sinon le prochain ;
+- 0.7.0 : un séjour « repris » vient d'un calendrier de HA (colonne `repris`, clé unique de l'évènement d'origine) ;
+  un séjour « test » (geste humain, sur tout séjour, terminé compris) ne compte ni pour Gazette ni pour « habitué ».
+  Les deux drapeaux partent dans chaque version de l'annonce.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from . import dates
 from .base import Base, en_json, id_court, nouvel_id
 from .chambres import Chambres
+from .noms import normaliser
 
 ETATS_VIVANTS = ("reserve", "en_cours")
 ETATS_FINIS = ("termine", "annule")
@@ -30,6 +34,14 @@ class Refus(Exception):
     def __init__(self, message: str, statut: int = 409):
         super().__init__(message)
         self.statut = statut
+
+
+class Chevauchement(Refus):
+    """Reprise : aucun lit libre sur ces dates (séjour déjà noté, terminé compris). Signalé, jamais fusionné."""
+
+
+class DoublonProbable(Refus):
+    """Reprise : un séjour de même chambre et mêmes dates a déjà un de ces invités (même nom ou même personne)."""
 
 
 class Introuvable(Refus):
@@ -87,6 +99,9 @@ class Registre:
         s["id_court"] = id_court(s["id"])
         ch = self.chambres.get(s["chambre"])
         s["chambre_nom"] = ch.nom if ch else s["chambre"]
+        s["repris"], s["test"] = bool(s["repris"]), bool(s["test"])
+        for k in ("ha_calendrier", "ha_uid", "ha_debut"):          # clé d'origine : interne, jamais montrée
+            s.pop(k, None)
         if complet:
             s["historique"] = [
                 {**h, "avant": _lire_json(h["avant"]), "apres": _lire_json(h["apres"])}
@@ -109,7 +124,7 @@ class Registre:
         """Ce qui part chez un abonné : la dernière version complète du séjour."""
         s = self.sejour(sejour_id)
         a = {k: s[k] for k in ("id", "version", "chambre", "chambre_nom", "lit", "arrivee", "depart", "etat",
-                               "invites", "arrivee_detectee", "album")}
+                               "invites", "arrivee_detectee", "album", "repris", "test")}
         # 0.4.0 : la personne d'Immich de chaque invité (lue chez carnet), pour Sillage et Gazette ; vide si inconnue
         immich_de = getattr(self, "immich_de", None)
         a["invites"] = [{**i, "immich_id": (immich_de(i["personne_id"]) if immich_de and i["personne_id"] else "")}
@@ -293,6 +308,143 @@ class Registre:
                 return self.sejour(sejour_id)
             return self._changer(cx, s, "album", {"album": album}, auteur)
 
+    def marquer_test(self, sejour_id: str, auteur: str, test: bool) -> dict:
+        """Marque (ou démarque) un séjour « test », quel que soit son état, terminé ou annulé compris : version + 1,
+        une ligne d'historique, une annonce. Un séjour test ne compte plus pour Gazette ni pour « habitué »."""
+        test = bool(test)
+        with self.base.transaction() as cx:
+            s = self._ligne(sejour_id)
+            if bool(s["test"]) == test:
+                return self.sejour(sejour_id)
+            return self._changer(cx, s, "test" if test else "test_retire", {"test": int(test)}, auteur)
+
+    def rattacher_invite(self, sejour_id: str, auteur: str, rang: int, personne_id: str) -> dict:
+        """Relie à carnet un invité resté en nom libre (reprise) : `personne_id` seulement, le nom ne change pas.
+        Permis sur tout séjour, terminé compris (c'est tout l'intérêt) : version + 1, historique, annonce."""
+        personne_id = str(personne_id or "").strip()[:64]
+        if not personne_id:
+            raise Refus("Choisis une personne de carnet.", 400)
+        with self.base.transaction() as cx:
+            s = self._ligne(sejour_id)
+            inv = self.base.ligne("SELECT id, nom, personne_id FROM invites WHERE sejour_id = ? AND rang = ?",
+                                  (sejour_id, int(rang)))
+            if not inv:
+                raise Refus("Invité introuvable.", 404)
+            if inv["personne_id"]:
+                raise Refus("Cet invité est déjà relié à carnet.")
+            avant = self._invites(sejour_id)
+            cx.execute("UPDATE invites SET personne_id = ? WHERE id = ?", (personne_id, inv["id"]))
+            version = s["version"] + 1
+            cx.execute("UPDATE sejours SET version = ?, maj_le = ? WHERE id = ?",
+                       (version, _iso_maintenant(), sejour_id))
+            cx.execute("INSERT INTO historique (sejour_id, quand, quoi, avant, apres, auteur) "
+                       "VALUES (?, ?, 'invite_rattache', ?, ?, ?)",
+                       (sejour_id, _iso_maintenant(), en_json({"invites": avant}),
+                        en_json({"invites": self._invites(sejour_id)}), auteur))
+            if self.annonces:
+                self.annonces.signaler(sejour_id, version)
+            return self.sejour(sejour_id)
+
+    # ------------------------------------------------------------------ reprise des calendriers de HA (0.7.0)
+
+    def _occupe_reprise(self, chambre: str, lit: int, arrivee: date, depart: date) -> dict | None:
+        """Contrôle d'occupation PROPRE à la reprise : compte aussi les séjours terminés (`_occupe` les ignore)."""
+        for s in self.base.lignes("SELECT id, arrivee, depart FROM sejours WHERE chambre = ? AND lit = ? "
+                                  "AND etat IN ('reserve', 'en_cours', 'termine')", (chambre, lit)):
+            if dates.chevauchent(arrivee, depart, dates.jour(s["arrivee"]), dates.jour(s["depart"])):
+                return s
+        return None
+
+    def lit_libre_reprise(self, chambre: str, arrivee: date, depart: date) -> int | None:
+        """Premier lit libre (lit 1, puis lit 2…) : deux évènements de mêmes dates dans une chambre à deux lits
+        (un par personne, dans les anciens calendriers) tombent ainsi sur le lit 1 puis sur le lit 2."""
+        ch = self._verifier_chambre_lit(chambre, None)
+        for lit in range(1, ch.lits + 1):
+            if not self._occupe_reprise(chambre, lit, arrivee, depart):
+                return lit
+        return None
+
+    def sejour_de_evenement(self, calendrier: str, uid: str, debut: str) -> dict | None:
+        return self.base.ligne("SELECT id, chambre, lit FROM sejours WHERE ha_calendrier = ? AND ha_uid = ? "
+                               "AND ha_debut = ?", (calendrier, uid, debut))
+
+    def sejour_meme_invite(self, chambre: str, arrivee: date, depart: date, invites: list[dict]) -> str | None:
+        """Id d'un séjour (non annulé) de mêmes chambre et dates qui partage un invité (nom normalisé ou personne_id)."""
+        noms = {normaliser(i["nom"]) for i in invites}
+        pids = {i["personne_id"] for i in invites if i.get("personne_id")}
+        for s in self.base.lignes("SELECT id FROM sejours WHERE chambre = ? AND arrivee = ? AND depart = ? "
+                                  "AND etat != 'annule'", (chambre, arrivee.isoformat(), depart.isoformat())):
+            for i in self._invites(s["id"]):
+                if normaliser(i["nom"]) in noms or (i["personne_id"] and i["personne_id"] in pids):
+                    return s["id"]
+        return None
+
+    def reprendre(self, chambre: str, arrivee: date, depart: date, invites: list[dict],
+                  cle: tuple[str, str, str]) -> dict:
+        """Crée le séjour d'un évènement de calendrier (`cle` = calendrier, uid, ""/début d'occurrence) ; rend ce séjour.
+        - clé déjà connue : rend le séjour existant, sans rien créer (relancer ne double jamais) ;
+        - aucun lit libre (terminés compris) : Chevauchement, jamais de fusion ;
+        - un séjour de mêmes chambre et dates partage un invité : DoublonProbable (jamais un doublon sur le lit 2) ;
+        - arrivée ET départ passés : séjour « repris » (terminé, annoncé à Gazette, Sillage et carnet seulement) ;
+          en cours ou à venir : séjour NORMAL (repris = 0), annoncé à tous les abonnés ; l'évènement d'origine est
+          rattaché (clé) et réutilisé par l'abonné calendrier."""
+        propres = nettoyer_invites(invites)
+        ch = self._verifier_chambre_lit(chambre, None)
+        with self.base.transaction() as cx:
+            deja = self.sejour_de_evenement(*cle)
+            if deja:
+                return {**self.sejour(deja["id"]), "deja": True}
+            if self.sejour_meme_invite(chambre, arrivee, depart, propres):
+                raise DoublonProbable("Un séjour de cette chambre, aux mêmes dates, a déjà un de ces invités.")
+            lit = self.lit_libre_reprise(chambre, arrivee, depart)
+            if lit is None:
+                raise Chevauchement(f"Aucun lit libre dans la chambre {ch.nom} du {dates.court(arrivee)} au "
+                                    f"{dates.court(depart)} : chevauchement avec un séjour déjà noté.")
+            sid = nouvel_id()
+            maintenant = _iso_maintenant()
+            repris = int(depart < self.aujourdhui())
+            cx.execute("INSERT INTO sejours (id, chambre, lit, arrivee, depart, etat, version, album, cree_par, "
+                       "cree_le, maj_le, repris, ha_calendrier, ha_uid, ha_debut) "
+                       "VALUES (?, ?, ?, ?, ?, ?, 1, '', 'reprise', ?, ?, ?, ?, ?, ?)",
+                       (sid, chambre, lit, arrivee.isoformat(), depart.isoformat(),
+                        self._etat_du_jour(arrivee, depart), maintenant, maintenant, repris, *cle))
+            for rang, inv in enumerate(propres, 1):
+                cx.execute("INSERT INTO invites (sejour_id, rang, personne_id, nom) VALUES (?, ?, ?, ?)",
+                           (sid, rang, inv["personne_id"], inv["nom"]))
+            cx.execute("INSERT INTO historique (sejour_id, quand, quoi, avant, apres, auteur) "
+                       "VALUES (?, ?, 'cree', '{}', ?, 'reprise')",
+                       (sid, maintenant, en_json({"chambre": chambre, "lit": lit, "arrivee": arrivee.isoformat(),
+                                                  "depart": depart.isoformat(), "invites": propres,
+                                                  "repris": bool(repris)})))
+            if self.annonces:
+                self.annonces.signaler(sid, 1)
+            return {**self.sejour(sid), "deja": False}
+
+    # ------------------------------------------------------------------ lectures en lot (0.7.0)
+
+    def habiller(self, lignes: list[dict]) -> list[dict]:
+        """Séjours lus en lot (lignes de `sejours`) : invités, nom de chambre, drapeaux en booléens."""
+        if not lignes:
+            return []
+        par_sejour: dict[str, list[dict]] = {}
+        ids = [l["id"] for l in lignes]
+        for i in range(0, len(ids), 400):
+            morceau = ids[i:i + 400]
+            for r in self.base.lignes("SELECT sejour_id, nom, personne_id FROM invites WHERE sejour_id IN ("
+                                      + ",".join("?" * len(morceau)) + ") ORDER BY sejour_id, rang", morceau):
+                par_sejour.setdefault(r["sejour_id"], []).append({"nom": r["nom"], "personne_id": r["personne_id"]})
+        sortie = []
+        for l in lignes:
+            ch = self.chambres.get(l["chambre"])
+            s = {k: v for k, v in l.items() if k not in ("ha_calendrier", "ha_uid", "ha_debut")}
+            s.update(invites=par_sejour.get(l["id"], []), id_court=id_court(l["id"]),
+                     chambre_nom=ch.nom if ch else l["chambre"], repris=bool(l["repris"]), test=bool(l["test"]))
+            sortie.append(s)
+        return sortie
+
+    def lire_lot(self, where: str, params=(), ordre: str = "arrivee, chambre, lit") -> list[dict]:
+        return self.habiller(self.base.lignes(f"SELECT * FROM sejours WHERE {where} ORDER BY {ordre}", params))
+
     def passage_de_nuit(self) -> list[str]:
         """Après minuit (heure de Paris) : réservés dont l'arrivée est venue → en_cours ; en cours dont le départ
         est passé → termine. Rend les identifiants changés. Ne passe jamais rien à « annule »."""
@@ -326,11 +478,13 @@ class Registre:
         return futurs[0] if futurs else None
 
     def habitue(self, personne_id: str, sauf: str = "") -> bool:
-        """Un habitué : une personne (personne_id de carnet) qui a déjà au moins un séjour terminé."""
+        """Un habitué : une personne (personne_id de carnet) qui a déjà au moins un séjour terminé. Ni les séjours
+        repris ni les séjours test ne comptent (0.7.0) : sinon la notification de HA changerait avant sa bascule."""
         if not personne_id:
             return False
         return bool(self.base.ligne("SELECT 1 FROM invites i JOIN sejours s ON s.id = i.sejour_id "
-                                    "WHERE i.personne_id = ? AND s.etat = 'termine' AND s.id != ? LIMIT 1",
+                                    "WHERE i.personne_id = ? AND s.etat = 'termine' AND s.id != ? "
+                                    "AND s.repris = 0 AND s.test = 0 LIMIT 1",
                                     (personne_id, sauf)))
 
     def etat_maison(self) -> dict:

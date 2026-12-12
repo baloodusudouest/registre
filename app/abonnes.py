@@ -9,6 +9,7 @@ Chaque abonné est idempotent : livrer deux fois la même version ne change rien
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from .base import Base, id_court
 from .chambres import Chambres
 from .ha import ErreurHA, evenement_du_marqueur, jour_evenement
 
+DUREE_CAPACITES_S = 60
 FENETRE_JOURS = 400        # recherche d'un évènement par son marqueur : ±400 jours autour du séjour
 
 
@@ -52,10 +54,42 @@ class AbonneCalendrier:
     def relie(self) -> bool:
         return self.ha.relie()
 
+    def _livrer_origine(self, annonce: dict, ch, origine: dict) -> int:
+        """Séjour issu d'un évènement de HA (reprise, 0.7.0) : on réutilise l'évènement d'origine, repéré par son uid
+        (ou, à défaut, son marqueur), jamais recopié en double. Annulation : il est supprimé ; dates changées : il est
+        mis à jour en gardant titre, description et lieu ; une série répétée n'est jamais touchée."""
+        cal = origine["ha_calendrier"] or ch.calendrier
+        a, d = dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"])
+        fenetre = timedelta(days=FENETRE_JOURS)
+        evenements = self.ha.evenements(cal, a - fenetre, d + fenetre)
+        ev = next((e for e in evenements if str(e.get("uid")) == origine["ha_uid"]), None) \
+            or evenement_du_marqueur(evenements, marqueur(annonce["id"]))
+        if ev is not None and (ev.get("rrule") or ev.get("recurrence_id")):
+            return annonce["version"]
+        if annonce["etat"] == "annule":
+            if ev:
+                self.ha.supprimer_evenement(cal, ev["uid"])
+                _journal(self.base, "calendrier", "évènement d'origine supprimé", annonce["id"])
+            return annonce["version"]
+        if ev is None:                          # l'évènement d'origine a disparu de HA : on le recrée une seule fois
+            self.ha.creer_evenement(cal, titre_evenement(annonce), description_evenement(annonce), a, d)
+            _journal(self.base, "calendrier", "évènement créé", annonce["id"])
+            return annonce["version"]
+        debut, fin = jour_evenement(ev.get("start")), jour_evenement(ev.get("end"))
+        journee = isinstance(ev.get("start"), dict) and "date" in ev["start"]
+        if journee and (debut, fin) != (a, dates.fin_exclusive(d)):
+            self.ha.modifier_evenement(cal, ev["uid"], str(ev.get("summary") or ""), str(ev.get("description") or ""),
+                                       a, d, location=str(ev.get("location") or ""))
+            _journal(self.base, "calendrier", "évènement d'origine déplacé", annonce["id"])
+        return annonce["version"]
+
     def livrer(self, annonce: dict) -> int:
         ch = self.chambres.get(annonce["chambre"])
         if not ch or not ch.calendrier:
             return annonce["version"]          # chambre sans calendrier : rien à recopier
+        origine = self.base.ligne("SELECT ha_calendrier, ha_uid FROM sejours WHERE id = ?", (annonce["id"],))
+        if origine and origine["ha_uid"]:
+            return self._livrer_origine(annonce, ch, origine)
         a, d = dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"])
         fenetre = timedelta(days=FENETRE_JOURS)
         ev = evenement_du_marqueur(self.ha.evenements(ch.calendrier, a - fenetre, d + fenetre),
@@ -128,6 +162,33 @@ class AbonneJetons:
             _journal(self.base, "jetons", "jeton supprimé" if existait else "jeton déjà absent de HA",
                      sejour_id, j["nom_jeton"])
 
+    def _jeton_d_origine(self, annonce: dict, ch) -> bool:
+        """Séjour issu de la reprise (0.7.0) : avant d'en créer un, chercher le jeton déjà présent dans HA pour cette
+        chambre et ces dates (jeton administrateur) et l'adopter. Sans jeton administrateur : rien n'est créé, le
+        séjour va dans « Jetons à rattacher » (À traiter). Rend vrai si l'annonce est réglée (adopté ou à rattacher),
+        faux s'il faut créer un jeton comme d'habitude (administrateur réglé, aucun jeton trouvé)."""
+        sid = annonce["id"]
+        maintenant = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if not self.ha.peut_supprimer_jetons():
+            self.base.executer("INSERT INTO jetons_a_rattacher (sejour_id, maj_le) VALUES (?, ?) "
+                               "ON CONFLICT (sejour_id) DO NOTHING", (sid, maintenant))
+            _journal(self.base, "jetons", "jeton à rattacher à la main", sid)
+            return True
+        pris = {j["uid"] for j in self.base.lignes("SELECT uid FROM jetons WHERE etat IN ('actif', 'demande')")}
+        trouve = self.ha.jeton_de_chambre(ch.utilisateur_jeton or f"Invités {ch.nom}", ch.nom,
+                                          dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"]), exclus=pris)
+        if not trouve:
+            return False
+        with self.base.transaction() as cx:
+            cur = cx.execute("INSERT INTO jetons (sejour_id, uid, nom_jeton, debut, fin, etat, cree_le, maj_le) "
+                             "VALUES (?, ?, ?, ?, ?, 'actif', ?, ?)",
+                             (sid, trouve["uid"], trouve["nom"] or self.nom_jeton(ch.nom, annonce),
+                              annonce["arrivee"], annonce["depart"], maintenant, maintenant))
+        self._a_supprimer(sid, cur.lastrowid)
+        self._supprimer_dans_ha(sid)
+        _journal(self.base, "jetons", "jeton existant adopté", sid, trouve["nom"])
+        return True
+
     def livrer(self, annonce: dict) -> int:
         sid = annonce["id"]
         if annonce["etat"] in ("annule", "termine"):
@@ -148,6 +209,9 @@ class AbonneJetons:
         if bon:
             self._a_supprimer(sid, bon["id"])
             self._supprimer_dans_ha(sid)
+            return annonce["version"]
+        origine = self.base.ligne("SELECT ha_uid FROM sejours WHERE id = ?", (sid,))
+        if origine and origine["ha_uid"] and self._jeton_d_origine(annonce, ch):
             return annonce["version"]
         nom, uid = self.nom_jeton(ch.nom, annonce), self.uid_jeton(annonce)
         maintenant = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -185,7 +249,10 @@ class AbonneJetons:
 class AbonneAppli:
     """Gazette, Sillage, carnet : PUT <adresse>/registre/sejours/<id> avec le jeton commun."""
 
-    def __init__(self, nom: str, libelle: str, adresse, jeton, ouvrir=None, apres=None):
+    def __init__(self, nom: str, libelle: str, adresse, jeton, ouvrir=None, apres=None, horloge=None):
+        self._horloge = horloge or time.monotonic
+        self._capacites: tuple[float, list[str]] | None = None
+        self._echec_capacites: tuple[float, str] | None = None
         self.nom, self.libelle = nom, libelle
         self._adresse, self._jeton = adresse, jeton          # fonctions : relues à chaque envoi
         self._ouvrir = ouvrir or urllib.request.urlopen
@@ -203,6 +270,43 @@ class AbonneAppli:
             raise RuntimeError(f"{self.libelle} a répondu HTTP {exc.code}") from exc
         except OSError as exc:
             raise RuntimeError(f"{self.libelle} injoignable ({exc.__class__.__name__})") from exc
+
+    def ecrire(self, chemin: str, corps, methode: str = "PUT", delai: int = 10):
+        """0.7.0 : PUT/POST JSON avec le jeton commun (numéro du prochain journal chez Gazette). Rend la réponse."""
+        req = urllib.request.Request(f"{self.adresse()}{chemin}", method=methode,
+                                     data=json.dumps(corps, ensure_ascii=False).encode(),
+                                     headers={"Authorization": f"Bearer {self._jeton()}",
+                                              "Content-Type": "application/json"})
+        try:
+            with self._ouvrir(req, timeout=delai) as r:       # noqa: S310 — adresse de l'annuaire
+                return json.loads(r.read().decode() or "null")
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode() or "{}").get("detail")
+            except Exception:                                 # noqa: BLE001 — corps illisible
+                detail = None
+            raise RuntimeError(f"{self.libelle} a répondu HTTP {exc.code}" + (f" : {detail}" if detail else "")) from exc
+        except OSError as exc:
+            raise RuntimeError(f"{self.libelle} injoignable ({exc.__class__.__name__})") from exc
+
+    def capacites(self) -> list[str]:
+        """Les capacités annoncées dans /health (« repris », « test »…), gardées une minute. Vide si /health n'en
+        annonce aucune (appli pas encore à jour) ; une erreur réseau remonte (essai raté, pas « trop ancien »)."""
+        maintenant = self._horloge()
+        if self._capacites and maintenant - self._capacites[0] < DUREE_CAPACITES_S:
+            return self._capacites[1]
+        if self._echec_capacites and maintenant - self._echec_capacites[0] < DUREE_CAPACITES_S:
+            raise RuntimeError(self._echec_capacites[1])        # un échec aussi est gardé une minute
+        try:
+            sante = self.lire("/health", delai=5)
+        except RuntimeError as exc:
+            self._echec_capacites = (maintenant, str(exc))
+            raise
+        self._echec_capacites = None
+        brut = sante.get("capacites") if isinstance(sante, dict) else None
+        caps = [str(c) for c in brut] if isinstance(brut, list) else []
+        self._capacites = (maintenant, caps)
+        return caps
 
     def adresse(self) -> str:
         return (self._adresse() or "").rstrip("/")

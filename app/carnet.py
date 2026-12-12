@@ -25,6 +25,7 @@ DUREE_ALIMENTS_S = 120
 PAUSE_PANNE_S = 60
 DELAI_LECTURE_S = 4
 DELAI_ECRITURE_S = 10
+DELAI_LIRE_LIVRE_S = 8
 
 
 class ErreurCarnet(Exception):
@@ -117,6 +118,18 @@ class Carnet:
         fiche = _fiche(rep)
         self._aliments[personne_id] = (self._horloge(), fiche)
         return fiche
+
+    # ------------------------------------------------------------------ livre d'or (carnet ≥ 3.13, 0.7.0)
+    def livre_or(self, sejour_id: str) -> list[dict]:
+        """Mots du livre d'or des invités du séjour. Séjour inconnu de carnet (ou annulé) : ErreurCarnet 404."""
+        rep = self._appel("GET", f"/registre/sejours/{urllib.parse.quote(sejour_id, safe='')}/livre-or",
+                          delai=DELAI_LIRE_LIVRE_S)
+        return [m for m in rep or [] if isinstance(m, dict)]
+
+    def livre_or_sans_sejour(self) -> list[dict]:
+        """Mots rattachés à aucun séjour connu (`sans_sejour=1` est obligatoire : carnet répond 400 sans)."""
+        rep = self._appel("GET", "/registre/livre-or", params={"sans_sejour": 1}, delai=DELAI_LIRE_LIVRE_S)
+        return [m for m in rep or [] if isinstance(m, dict)]
 
     # ------------------------------------------------------------------ essai léger (écran Connexion)
     def essai(self) -> tuple[bool, str]:

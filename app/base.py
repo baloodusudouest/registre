@@ -94,6 +94,37 @@ MIGRATIONS = [
         maj_le TEXT NOT NULL
     );
     """,
+    # 3 — 0.7.0 : séjours repris des calendriers de HA (repris, clé unique de l'évènement d'origine), séjours « test »,
+    # évènements douteux gardés pour « Évènements à vérifier »
+    """
+    ALTER TABLE sejours ADD COLUMN repris INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sejours ADD COLUMN test INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sejours ADD COLUMN ha_calendrier TEXT;
+    ALTER TABLE sejours ADD COLUMN ha_uid TEXT;
+    ALTER TABLE sejours ADD COLUMN ha_debut TEXT;          -- '' pour un évènement non répété ; début d'une occurrence sinon
+    ALTER TABLE invites ADD COLUMN libre INTEGER NOT NULL DEFAULT 0;   -- « Garder en nom libre » (reprise)
+    CREATE UNIQUE INDEX sejours_ha ON sejours (ha_calendrier, ha_uid, ha_debut) WHERE ha_uid IS NOT NULL;
+    CREATE INDEX sejours_arrivee ON sejours (arrivee);
+    CREATE TABLE evenements_a_verifier (
+        id INTEGER PRIMARY KEY,
+        ha_calendrier TEXT NOT NULL,
+        ha_uid TEXT NOT NULL,
+        ha_debut TEXT NOT NULL,
+        chambre TEXT NOT NULL,
+        titre TEXT NOT NULL DEFAULT '',
+        debut TEXT NOT NULL DEFAULT '',
+        fin TEXT NOT NULL DEFAULT '',
+        raison TEXT NOT NULL,
+        etat TEXT NOT NULL DEFAULT 'a_verifier' CHECK (etat IN ('a_verifier', 'ecarte')),
+        vu_le TEXT NOT NULL,
+        UNIQUE (ha_calendrier, ha_uid, ha_debut)
+    );
+    CREATE TABLE jetons_a_rattacher (
+        sejour_id TEXT PRIMARY KEY REFERENCES sejours (id),
+        etat TEXT NOT NULL DEFAULT 'a_rattacher' CHECK (etat IN ('a_rattacher', 'fait')),
+        maj_le TEXT NOT NULL
+    );
+    """,
 ]
 
 

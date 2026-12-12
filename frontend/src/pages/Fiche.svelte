@@ -10,6 +10,7 @@
   import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
   import Aliments from '$lib/components/Aliments.svelte'
   import Calendrier from '$lib/components/Calendrier.svelte'
+  import Souvenirs from '$lib/components/Souvenirs.svelte'
   import { litsOccupes } from '$lib/occupation.js'
 
   let { id, session, onchange = () => {} } = $props()
@@ -29,8 +30,11 @@
   let invit = $state(null)               // {texte, manque} : invitation prête à partager
   let copie = $state('')
   let occupation = $state({ lits: [[]], aujourdhui: '' })   // lit du séjour, sans lui, pour le calendrier (0.6.0)
+  let onglet = $state('sejour')          // 0.7.0 : 'sejour' | 'souvenirs'
+  let rattache = $state(null)            // 0.7.0 : {rang, invite} : invité repris en cours de rattachement à carnet
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
+  const commence = $derived(s && (s.etat === 'en_cours' || s.etat === 'termine'))
 
   async function lire() {
     try {
@@ -140,6 +144,16 @@
     faire('album', { album }, album ? "Lien d'album enregistré." : "Lien d'album retiré.")
   }
 
+  function ouvrirRattacher(inv, i) {
+    if (!personnes.length) api.get('/api/personnes').then((r) => (personnes = r.personnes)).catch(() => {})
+    rattache = { rang: i + 1, invite: { nom: inv.nom, personne_id: '' } }
+  }
+  async function rattacher() {
+    await faire('rattacher', { rang: rattache.rang, personne_id: rattache.invite.personne_id }, 'Invité relié à carnet.')
+    rattache = null
+    lireAliments()
+  }
+
   async function renvoyer(abonne) {
     try {
       const r = await api.post(`/api/envois/${abonne}/${encodeURIComponent(id)}/renvoyer`)
@@ -162,16 +176,30 @@
   <p class="text-sm text-muted-foreground">Lecture du séjour…</p>
 {:else}
   <header class="mb-6">
-    <h1 class="titre break-words">{noms(s)}</h1>
+    <h1 class={['titre break-words', s.test && 'barre']}>{noms(s)}</h1>
     <p class="mt-2 text-muted-foreground">
       {s.chambre_nom}, lit {s.lit}.
       <span class={s.etat === 'en_cours' ? 'text-primary' : ''}>{ETATS[s.etat]}</span>
+      {#if s.test}<span class="rounded-full border px-2 py-0.5 text-xs" data-badge="test">Test</span>{/if}
+      {#if s.repris}<span class="rounded-full border px-2 py-0.5 text-xs" data-badge="repris">Repris de Home Assistant</span>{/if}
       <span class="text-xs">(n° {s.id_court})</span>
     </p>
   </header>
 
+  {#if commence}
+    <div role="tablist" aria-label="Fiche du séjour" class="mb-5 flex gap-2">
+      {#each [['sejour', 'Séjour'], ['souvenirs', 'Souvenirs']] as [cle, nom]}
+        <button role="tab" aria-selected={onglet === cle} onclick={() => (onglet = cle)}
+          class="h-10 rounded-full border px-4 text-sm font-medium aria-selected:bg-foreground aria-selected:text-background">{nom}</button>
+      {/each}
+    </div>
+  {/if}
+
   {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
 
+  {#if onglet === 'souvenirs' && commence}
+    <Souvenirs {id} {s} />
+  {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     <!-- Séjour -->
     <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-sejour">
@@ -220,6 +248,18 @@
           <Button variant="ghost" class="text-destructive" onclick={() => ouvrir('annuler')}>Annuler le séjour</Button>
         </div>
       {/if}
+      <!-- 0.7.0 : « test » : sur tout séjour, terminé compris. Il ne compte plus pour Gazette ni pour « habitué ». -->
+      <div class="mt-4 border-t pt-4 text-sm">
+        {#if s.test}
+          <p class="mb-2 text-muted-foreground">Séjour marqué « test » : il ne compte ni pour Gazette ni pour « habitué ».</p>
+          <Button variant="outline" disabled={attente || session.lecture_seule} onclick={() => faire('test', { test: false }, 'Marque « test » retirée.')}>
+            Retirer la marque « test »</Button>
+        {:else}
+          <Button variant="outline" disabled={attente || session.lecture_seule} onclick={() => faire('test', { test: true }, 'Séjour marqué comme test.')}>
+            Marquer comme test</Button>
+        {/if}
+        {#if session.lecture_seule}<p class="mt-2 text-xs text-muted-foreground">Mode lecture seule : pas de marque « test ».</p>{/if}
+      </div>
     </section>
 
     <!-- Invités -->
@@ -249,6 +289,20 @@
                   {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
                 </span>
               </div>
+              {#if !inv.personne_id && s.cree_par === 'reprise'}
+                {#if rattache?.rang === i + 1}
+                  <div class="mt-2 flex flex-col gap-2" data-rattacher>
+                    <ChoixPersonne bind:invite={rattache.invite} {personnes} libelle="Personne de carnet" id={'r' + i} />
+                    <div class="flex gap-2">
+                      <Button size="sm" disabled={attente || !rattache.invite.personne_id || session.lecture_seule} onclick={rattacher}>Relier</Button>
+                      <Button size="sm" variant="ghost" onclick={() => (rattache = null)}>Laisser</Button>
+                    </div>
+                  </div>
+                {:else}
+                  <button class="mt-1 text-sm text-primary underline-offset-4 hover:underline" onclick={() => ouvrirRattacher(inv, i)}>
+                    Relier à carnet</button>
+                {/if}
+              {/if}
               {#if alimentation === null}
                 <p class="mt-1 text-xs text-muted-foreground">Lecture de l'alimentation…</p>
               {:else if alimentation[i]}
@@ -362,7 +416,8 @@
           <li class="flex items-baseline justify-between gap-2">
             <span>{e.libelle}</span>
             <span class="text-right text-xs">
-              {#if !e.relie}<span class="text-muted-foreground">Pas relié</span>
+              {#if e.non_concerne}<span class="text-muted-foreground">Non concerné (séjour repris)</span>
+              {:else if !e.relie}<span class="text-muted-foreground">Pas relié</span>
               {:else if e.a_jour}<span class="text-primary">À jour</span>
               {:else}
                 <span class="text-muted-foreground" title={e.derniere_erreur}>En attente{e.derniere_erreur ? ' : ' + e.derniere_erreur : ''}</span>
@@ -388,4 +443,5 @@
       </ol>
     </section>
   </div>
+  {/if}
 {/if}

@@ -137,7 +137,7 @@ def test_parcours_nouveau_sejour_puis_annulation(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
     try:
         page.goto(adresse + "/#/nouveau")
-        page.get_by_label("Chambre").select_option("jaune")
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
         _dates(page, _jour(2), _jour(4))
         page.get_by_label("Premier invité").fill("Noé Garnier")
         page.get_by_role("button", name="Créer le séjour").click()
@@ -190,7 +190,7 @@ def test_nouveau_sejour_relie_a_carnet(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
     try:
         page.goto(adresse + "/#/nouveau")
-        page.get_by_label("Chambre").select_option("jaune")
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
         _dates(page, _jour(5), _jour(6))
         page.get_by_label("Premier invité").fill("Nora Vidal")
         page.get_by_text("Relié à carnet").wait_for()
@@ -232,7 +232,7 @@ def test_calendrier_jours_complets_barres(navigateur, adresse, taille):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
         page.goto(adresse + "/#/nouveau")
-        page.get_by_label("Chambre").select_option("jaune")
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
         page.get_by_label("Arrivée", exact=True).click()
         boite = page.locator("[data-calendrier='dates']")
         boite.wait_for()
@@ -259,7 +259,7 @@ def test_deux_invites_sur_une_page(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
     try:
         page.goto(adresse + "/#/nouveau")
-        page.get_by_label("Chambre").select_option("verte")
+        page.get_by_label("Chambre", exact=True).select_option("verte")
         _dates(page, _jour(20), _jour(22))
         page.get_by_label("Premier invité").fill("Zoé Lemaire")
         page.get_by_role("button", name="Ajouter un invité").click()
@@ -280,7 +280,7 @@ def test_fiche_change_les_dates_au_calendrier(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
     try:
         page.goto(adresse + "/#/nouveau")
-        page.get_by_label("Chambre").select_option("bleue")
+        page.get_by_label("Chambre", exact=True).select_option("bleue")
         _dates(page, _jour(30), _jour(31))
         page.get_by_label("Premier invité").fill("Théo Brun")
         page.get_by_role("button", name="Créer le séjour").click()
@@ -312,5 +312,183 @@ def test_aucun_sejour_une_action_sur_place(navigateur, adresse, taille):
         page.get_by_role("link", name="Noter un séjour").click()
         page.get_by_role("heading", name="Nouveau séjour").wait_for()
         _controler(page, erreurs, f"{taille}-sejours-vide")
+    finally:
+        ctx.close()
+
+
+# ---------------------------------------------------------------- 0.7.0 : passés, chambres, personnes, Souvenirs
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_passes_recherche_et_frise_qui_recule(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.get_by_role("tab", name="Passés").click()
+        passes = page.locator("[data-passes]")
+        passes.get_by_role("link", name="Mathilde Rey").wait_for()
+        assert passes.get_by_role("link", name="Paul Durand").count() == 1
+        passes.get_by_label("Chambre").select_option("verte")
+        passes.get_by_role("link", name="Paul Durand").wait_for()
+        page.wait_for_timeout(200)
+        assert passes.get_by_role("link", name="Mathilde Rey").count() == 0
+        assert passes.get_by_label("Année").locator("option").count() >= 2
+        _controler(page, erreurs, f"{taille}-sejours-passes")
+        page.get_by_role("tab", name="En cours et à venir").click()
+        page.get_by_role("button", name="Reculer de quatre semaines").click()
+        page.get_by_role("button", name="Reculer de quatre semaines").click()
+        page.get_by_role("button", name="Reculer de quatre semaines").click()
+        bande = page.locator("[data-frise] a[data-etat='termine']", has_text="Paul Durand")
+        bande.wait_for()
+        _controler(page, erreurs, f"{taille}-frise-reculee")
+        page.get_by_label("Chercher un invité").fill("CAMILLE")
+        trouves = page.locator("[data-recherche]")
+        trouves.get_by_text("2 séjours pour").wait_for()
+        assert trouves.get_by_role("link", name="Camille Ferrand").count() == 2
+        _controler(page, erreurs, f"{taille}-recherche")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_chambres_une_ligne_par_sejour(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/chambres")
+        page.get_by_role("heading", name="Chambres").wait_for()
+        page.locator("[data-chambre='bleue']").get_by_role("link", name="Camille Ferrand").wait_for()
+        _controler(page, erreurs, f"{taille}-chambres-venir")
+        page.get_by_role("tab", name="Passés").click()
+        bleue = page.locator("[data-chambre='bleue']")
+        ligne = bleue.get_by_role("row").filter(has_text="Mathilde Rey")
+        ligne.wait_for()
+        assert "Théo Marchand" in ligne.inner_text()                      # les deux lits aux mêmes dates : une ligne
+        assert bleue.get_by_role("row").filter(has_text="Léa Morel").count() == 1
+        assert page.locator("[data-chambre='verte'] .barre").count() == 1  # le séjour « test » est barré
+        _controler(page, erreurs, f"{taille}-chambres-passes")
+        ligne.get_by_role("link", name="Mathilde Rey").click()
+        page.get_by_role("heading", name="Mathilde Rey").wait_for()
+        page.get_by_text("Repris de Home Assistant").wait_for()
+        _controler(page, erreurs, f"{taille}-fiche-reprise")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_personnes_et_corriger_le_prochain_journal(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/personnes")
+        page.get_by_role("heading", name="Personnes").wait_for()
+        page.locator("[data-personnes]").get_by_text("Nom libre").first.wait_for()
+        page.get_by_label("Chercher une personne").fill("camille")
+        page.wait_for_timeout(500)
+        _controler(page, erreurs, f"{taille}-personnes")
+        page.get_by_role("link", name="Camille Ferrand").click()
+        page.get_by_role("heading", name="Camille Ferrand").wait_for()
+        prochain = page.locator("[data-prochain]")
+        prochain.get_by_text("La Récidive n° 4").wait_for()
+        journaux = page.locator("[data-journaux]")
+        journaux.get_by_text("Ouvrir le PDF").first.wait_for()
+        assert journaux.get_by_text("Ouvrir le PDF").count() == 2
+        pdf = page.request.get(adresse + journaux.get_by_text("Ouvrir le PDF").first.get_attribute("href"))
+        assert pdf.status == 200 and pdf.body()[:4] == b"%PDF"
+        alim = page.locator("[data-alimentation]")
+        alim.get_by_text("fruits à coque").wait_for()
+        texte = alim.inner_text()
+        assert "bonbons acidulés" not in texte and "thé le matin" not in texte      # jamais plaisirs ni note
+        assert page.locator("[data-sejours] a").count() >= 2
+        _controler(page, erreurs, f"{taille}-personne")
+        prochain.get_by_role("button", name="Corriger").click()
+        prochain.get_by_label("Numéro de la Récidive").fill("6")
+        _controler(page, erreurs, f"{taille}-personne-corriger")
+        prochain.get_by_role("button", name="Enregistrer").click()
+        prochain.get_by_text("La Récidive n° 6").wait_for()
+        prochain.get_by_text("Numéro choisi à la main").wait_for()
+        prochain.get_by_role("button", name="Corriger").click()                      # on remet 4 pour l'autre taille
+        prochain.get_by_label("Numéro de la Récidive").fill("4")
+        prochain.get_by_role("button", name="Enregistrer").click()
+        prochain.get_by_text("La Récidive n° 4").wait_for()
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_souvenirs_livre_d_or_photos_et_panne_isolee(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    requetes = []
+    page.on("request", lambda r: requetes.append(r.url))
+    try:
+        page.get_by_role("link", name="Camille Ferrand").first.click()
+        page.get_by_role("heading", name="Camille Ferrand").wait_for()
+        page.get_by_role("tab", name="Souvenirs").click()
+        page.locator("[data-livre-or]").get_by_text("Un séjour dans le calme").wait_for()
+        photos = page.locator("[data-photos]")
+        photos.locator("img").first.wait_for()
+        assert photos.locator("img").count() == 6
+        page.wait_for_function("[...document.querySelectorAll('[data-photos] img')].every(i => i.complete && i.naturalWidth > 0)")
+        assert all(i.startswith("/api/photos/") for i in photos.locator("img").evaluate_all("els => els.map(e => e.getAttribute('src'))"))
+        lien = photos.get_by_role("link", name="Ouvrir la page Sillage", exact=True)
+        assert lien.get_attribute("target") == "_blank" and lien.get_attribute("href").endswith("/sillage")
+        html = page.content()
+        assert "invite/demo" not in html and "/registre/photos" not in html and "Bearer" not in html
+        assert all(u.startswith(adresse) for u in requetes), [u for u in requetes if not u.startswith(adresse)]
+        assert page.locator("[data-journaux-sejour]").get_by_text("Ouvrir le PDF").count() == 1
+        _controler(page, erreurs, f"{taille}-souvenirs")
+        # Sillage en panne : seul le bloc photos le dit, le livre d'or reste affiché
+        page.route("**/photos**", lambda r: r.fulfill(status=502, content_type="application/json",
+                                                       body='{"detail": "Sillage injoignable (essai)"}')
+                   if "/api/sejours/" in r.request.url else r.continue_())
+        page.get_by_role("button", name="Rafraîchir").click()
+        photos.get_by_text("Sillage injoignable (essai)").wait_for()
+        assert page.locator("[data-livre-or]").get_by_text("Un séjour dans le calme").count() == 1
+        erreurs.clear()                                              # l'erreur réseau simulée est attendue
+        large = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        assert large <= 0
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_a_traiter_et_reprise_dans_reglages(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        page.get_by_role("heading", name="Évènements à vérifier").wait_for()
+        page.get_by_role("heading", name="Invités à rattacher").wait_for()
+        page.get_by_text("Mot ancien sans date de séjour.").wait_for()
+        assert page.get_by_role("button", name="Écarter").count() == 3
+        page.get_by_text("Évènement répété").wait_for()
+        assert page.get_by_role("button", name="Garder en nom libre").count() >= 1
+        _controler(page, erreurs, f"{taille}-a-traiter-reprise")
+        page.goto(adresse + "/#/reglages")
+        bloc = page.locator("[data-reprise]")
+        bloc.get_by_role("button", name="Lancer la reprise des séjours").click()
+        bloc.get_by_role("button", name="Oui, copies faites : lancer la reprise").click()
+        bloc.locator("[data-rapport]").wait_for()
+        bloc.get_by_text("déjà connus").wait_for()                    # une relance : rien de nouveau, aucun doublon
+        _controler(page, erreurs, f"{taille}-reglages-reprise")
+    finally:
+        ctx.close()
+
+
+def test_fiche_test_et_rattachement_sur_un_sejour_termine(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.get_by_role("tab", name="Passés").click()
+        page.locator("[data-passes]").get_by_role("link", name="Paul Durand").click()
+        page.get_by_role("heading", name="Paul Durand").wait_for()
+        page.get_by_role("button", name="Relier à carnet").click()
+        page.get_by_label("Personne de carnet").fill("Nora Vidal")
+        page.get_by_text("Relié à carnet", exact=True).wait_for()
+        _controler(page, erreurs, "iphone-fiche-rattacher")
+        page.get_by_role("button", name="Relier", exact=True).click()
+        page.get_by_text("Invité relié à carnet.").wait_for()
+        assert page.get_by_role("button", name="Relier à carnet").count() == 0
+        page.get_by_role("button", name="Marquer comme test").click()
+        page.get_by_text("Séjour marqué comme test.").wait_for()
+        assert page.locator("[data-badge='test']").count() == 1 and page.locator("h1.barre").count() == 1
+        _controler(page, erreurs, "iphone-fiche-test")
+        page.get_by_role("button", name="Retirer la marque « test »").click()
+        page.get_by_text("Marque « test » retirée.").wait_for()
+        assert page.locator("h1.barre").count() == 0
     finally:
         ctx.close()

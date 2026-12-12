@@ -7,18 +7,23 @@ Routes
 - maître seulement : Réglages (/api/reglages PUT, /api/restaurer), /api/journal, /api/terminer-tous,
   /api/chambres/recharger ;
 - Home Assistant (REGISTRE_JETON_HA) : /ha/etat, /ha/sejours… ;
-- l'Anneau : /externe/sauvegarde (MAISON_JETON), /api/maison/services (session ou ANNEAU_CLE).
+- l'Anneau : /externe/sauvegarde (MAISON_JETON), /api/maison/services (session ou ANNEAU_CLE) ;
+- 0.7.0 (session, maître ou hôte) : /api/frise, /api/sejours/recherche, /api/chambres/tableau, /api/annuaire…,
+  /api/personnes/{id}/prochain|journaux|aliments, Souvenirs (/api/sejours/{id}/livre-or|photos|sillage,
+  /api/photos/{asset}), gestes /api/sejours/{id}/test et /rattacher ; maître seulement : /api/reprise.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+import re
+import urllib.parse
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from . import __version__, dates, maison
 from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
@@ -26,15 +31,20 @@ from .annonces import Annonces
 from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
 from .base import Base
 from .carnet import Carnet, ErreurCarnet, aliments_de_chambre, nettoyer_listes
-from . import invitation
+from . import invitation, reprise as reprise_mod, vues
 from .chambres import Chambres
+from .lectures import Cache, Miniatures
 from .config import APPLI, Config, charger
 from .ha import HomeAssistant
 from .sejours import Refus, Registre
 
 ETAT: dict = {}
 PUBLIQUES = ("/api/connexion", "/api/session")
-RESERVEES_MAITRE = ("/api/restaurer", "/api/journal", "/api/terminer-tous", "/api/chambres/recharger")
+RESERVEES_MAITRE = ("/api/restaurer", "/api/journal", "/api/terminer-tous", "/api/chambres/recharger",
+                    "/api/reprise")
+ASSET = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+CLE_JOURNAL = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
+TYPES_IMAGE = ("image/jpeg", "image/webp", "image/png", "image/avif", "image/gif")
 journal = logging.getLogger("registre")
 HEURE_COPIE = "02:40"           # copie de nuit de registre.db (hors de maison.HEURES_COPIE, qui ne connaît pas Registre)
 HEURE_NUIT = (0, 1)             # passage de nuit : 00:01 heure de Paris
@@ -77,7 +87,10 @@ def _immich_de(personne_id: str) -> str:
 
 
 def _noter_page_sillage(annonce: dict, reponse: dict) -> None:
-    """L'accusé de Sillage porte le chemin de la page d'invitation de la chambre (vide : plus d'invités)."""
+    """L'accusé de Sillage porte le chemin de la page d'invitation de la chambre (vide : plus d'invités).
+    0.7.0 : un séjour repris ou test n'a pas de page (chemin vide) : on l'ignore, la page de la chambre ne bouge pas."""
+    if annonce.get("repris") or annonce.get("test"):
+        return
     if isinstance(reponse, dict) and isinstance(reponse.get("chemin"), str):
         ETAT["base"].executer("INSERT INTO pages_sillage (chambre, chemin, maj_le) VALUES (?, ?, ?) "
                               "ON CONFLICT(chambre) DO UPDATE SET chemin = excluded.chemin, maj_le = excluded.maj_le",
@@ -116,8 +129,12 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=No
     registre = Registre(base, chambres, annonces, horloge=horloge)
     registre.immich_de = _immich_de
     annonces.registre = registre
+    maison.TACHES.declarer("reprise", type="demande")
     ETAT["annuaire"] = annuaire
-    ETAT.update(cfg=cfg, base=base, chambres=chambres, ha=ha, carnet=carnet, annonces=annonces, registre=registre,
+    ETAT.update(reprise=reprise_mod.Reprise(base, registre, chambres, ha, carnet, lecture_seule=lambda: cfg.lecture_seule,
+                                          dossier=cfg.data),
+                lectures=Cache(), miniatures=Miniatures(),
+                cfg=cfg, base=base, chambres=chambres, ha=ha, carnet=carnet, annonces=annonces, registre=registre,
                 abonnes={a.nom: a for a in abonnes},
                 sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
                 hote=SessionsHote(cfg.code_hote, _lire_generation(cfg, "hote_generation")),
@@ -204,7 +221,7 @@ async def garde(request: Request, appel):
             return JSONResponse({"detail": "Réservé au maître de maison."}, status_code=403)
         request.state.role = r
     reponse = await appel(request)
-    if chemin.startswith(("/api/", "/externe/", "/ha/")):
+    if chemin.startswith(("/api/", "/externe/", "/ha/")) and "cache-control" not in reponse.headers:
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
 
@@ -257,6 +274,52 @@ def _declarer_services() -> None:
                          lit=lus.get(nom, "Rien pour l'instant (accusés de réception seulement)."), ecrit=ecrit,
                          regle=(lambda n: lambda: "abonnes" in ETAT and ETAT["abonnes"][n].relie())(nom),
                          reglage="MAISON_JETON", essai=appli_essai(nom))
+
+
+    def un_sejour_recu_par(abonne: str):
+        """Un séjour commencé que cet abonné a déjà reçu : de quoi essayer sa lecture sans rien écrire."""
+        l = ETAT["base"].ligne("SELECT s.id FROM sejours s JOIN envois e ON e.sejour_id = s.id AND e.abonne = ? "
+                               "AND e.version_recue > 0 WHERE s.etat IN ('en_cours', 'termine') "
+                               "ORDER BY s.arrivee DESC LIMIT 1", (abonne,))
+        return l["id"] if l else None
+
+    def essai_photos():
+        sil = ETAT["abonnes"]["sillage"]
+        sid = un_sejour_recu_par("sillage")
+        if not sid:
+            ok, detail = sil.essai()
+            return ok, (detail or "") + " Photos pas encore essayées : aucun séjour commencé reçu par Sillage."
+        try:
+            sil.lire(f"/registre/sejours/{sid}/photos?limite=1")
+        except RuntimeError as exc:
+            if "404" in str(exc):
+                return False, "Sillage répond mais ne rend pas les photos (version 0.29 ? Sillage relié à Registre ?)."
+            raise
+        return True, "Sillage répond : les photos se lisent."
+
+    def essai_livre_or():
+        cn = ETAT["carnet"]
+        sid = un_sejour_recu_par("carnet")
+        if not sid:
+            ok, detail = ETAT["abonnes"]["carnet"].essai()
+            return ok, (detail or "") + " Livre d'or pas encore essayé : aucun séjour commencé reçu par carnet."
+        try:
+            cn.livre_or(sid)
+        except ErreurCarnet as exc:
+            if exc.statut == 404:
+                return False, "carnet répond mais ne rend pas le livre d'or (carnet 3.13 ? séjour annulé ?)."
+            raise
+        return True, "carnet répond : le livre d'or se lit."
+
+    SERVICES.ajouter("sillage-photos", "Sillage (photos)", genre="maison", cible="sillage",
+                     lit="Les miniatures des photos prises pendant un séjour (relayées par Registre : le navigateur ne "
+                         "voit ni Sillage, ni Immich, ni le jeton) et la page du séjour.",
+                     ecrit="Rien.", regle=lambda: "abonnes" in ETAT and ETAT["abonnes"]["sillage"].relie(),
+                     reglage="MAISON_JETON", essai=essai_photos)
+    SERVICES.ajouter("carnet-livre-or", "carnet (livre d'or)", genre="maison", cible="carnet",
+                     lit="Les mots du livre d'or des invités d'un séjour, et les mots sans séjour (lecture seule).",
+                     ecrit="Rien.", regle=lambda: "carnet" in ETAT and ETAT["carnet"].relie(),
+                     reglage="MAISON_JETON", essai=essai_livre_or)
 
 
 _declarer_services()
@@ -357,6 +420,362 @@ def api_sejours(depuis: str = ""):
     reg: Registre = ETAT["registre"]
     return {"aujourdhui": reg.aujourdhui().isoformat(), "sejours": reg.liste(depuis=d),
             **_chambres_publiques()}
+
+
+# ================================================================ 0.7.0 : séjours passés, chambres, personnes
+
+def _refuser_en_lecture_seule(quoi: str = "rien n'est écrit") -> None:
+    if ETAT["cfg"].lecture_seule:
+        raise Refus(f"Registre est en lecture seule : {quoi}.")
+
+
+def _date_requise(valeur: str, nom: str) -> date:
+    try:
+        return dates.jour(valeur)
+    except ValueError as exc:
+        raise HTTPException(400, f"{nom} : date attendue sous la forme AAAA-MM-JJ.") from exc
+
+
+@app.get("/api/frise")
+def api_frise(debut: str = "", jours: int = 29):
+    """Séjours (hors annulés) qui touchent la fenêtre de la frise ; elle peut reculer dans le passé."""
+    reg: Registre = ETAT["registre"]
+    d = _date_requise(debut, "debut") if debut else reg.aujourdhui() - timedelta(days=1)
+    jours = max(7, min(int(jours), 120))
+    return {"aujourdhui": reg.aujourdhui().isoformat(), "debut": d.isoformat(), "jours": jours,
+            "sejours": vues.frise(reg, d, jours), **_chambres_publiques()}
+
+
+@app.get("/api/sejours/recherche")
+def api_recherche(portee: str = "tous", chambre: str = "", annee: int = 0, q: str = "", limite: int = 300):
+    """Séjours passés (filtres chambre et année) ou tous les séjours d'un invité (recherche par nom)."""
+    return {"aujourdhui": ETAT["registre"].aujourdhui().isoformat(),
+            **vues.recherche(ETAT["registre"], "passes" if portee == "passes" else "tous", chambre[:30],
+                             annee or None, q[:80], max(1, min(limite, 1000))), **_chambres_publiques()}
+
+
+@app.get("/api/chambres/tableau")
+def api_chambres_tableau(portee: str = "venir", limite: int = 60):
+    return {"aujourdhui": ETAT["registre"].aujourdhui().isoformat(),
+            "chambres": vues.tableau_chambres(ETAT["registre"], "passes" if portee == "passes" else "venir",
+                                              max(1, min(limite, 1000))),
+            "erreur": ETAT["chambres"].erreur}
+
+
+@app.get("/api/annuaire")
+def api_annuaire(q: str = ""):
+    return {"personnes": vues.annuaire(ETAT["registre"], q[:80])}
+
+
+@app.get("/api/annuaire/fiche")
+def api_annuaire_fiche(cle: str):
+    f = vues.fiche_personne(ETAT["registre"], cle[:200])
+    if f is None:
+        raise HTTPException(404, "Personne introuvable.")
+    return f
+
+
+@app.post("/api/sejours/{sejour_id}/test")
+def api_test(request: Request, sejour_id: str, corps: dict = Body(...)):
+    """« Marquer comme test » (et son inverse), sur tout séjour, terminé compris."""
+    _refuser_en_lecture_seule()
+    ETAT["registre"].marquer_test(sejour_id, auteur(request), corps.get("test") is True)
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/rattacher")
+def api_rattacher(request: Request, sejour_id: str, corps: dict = Body(...)):
+    """Relie à carnet un invité resté en nom libre (reprise) : personne_id seulement, permis sur un séjour terminé."""
+    _refuser_en_lecture_seule()
+    pid = str(corps.get("personne_id") or "").strip()
+    cn = ETAT["carnet"]
+    if not cn.relie():
+        raise HTTPException(502, "carnet n'est pas relié : impossible de vérifier la personne.")
+    try:
+        connues = {p["personne_id"] for p in cn.personnes()}
+    except ErreurCarnet as exc:
+        raise HTTPException(502, f"carnet ne répond pas ({exc}) : impossible de vérifier la personne.") from exc
+    if pid not in connues:
+        raise HTTPException(400, "Cette personne n'est pas dans carnet.")
+    try:
+        rang = int(corps.get("rang"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Rang de l'invité attendu.") from exc
+    ETAT["registre"].rattacher_invite(sejour_id, auteur(request), rang, pid)
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/nom-libre")
+def api_nom_libre(sejour_id: str, corps: dict = Body(...)):
+    """« Garder en nom libre » : l'invité sort de « Invités à rattacher » et reste sans fiche carnet. Rien n'est annoncé."""
+    _refuser_en_lecture_seule()
+    ETAT["registre"].sejour(sejour_id)
+    try:
+        rang = int(corps.get("rang"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "Rang de l'invité attendu.") from exc
+    n = ETAT["base"].executer("UPDATE invites SET libre = 1 WHERE sejour_id = ? AND rang = ? AND personne_id = '' AND libre = 0",
+                              (sejour_id, rang))
+    if not n:
+        raise HTTPException(404, "Invité introuvable, ou déjà relié à carnet.")
+    return {"ok": True}
+
+
+@app.post("/api/sejours/{sejour_id}/jeton-rattache")
+def api_jeton_rattache(sejour_id: str):
+    """Coché une fois le jeton d'invité de ce séjour rattaché à la main (pas de jeton administrateur)."""
+    _refuser_en_lecture_seule()
+    n = ETAT["base"].executer("UPDATE jetons_a_rattacher SET etat = 'fait', maj_le = ? WHERE sejour_id = ? "
+                              "AND etat = 'a_rattacher'", (datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                          sejour_id))
+    if not n:
+        raise HTTPException(404, "Rien à rattacher pour ce séjour.")
+    return {"ok": True}
+
+
+# ---- Souvenirs : chaque source répond seule ; une panne n'éteint que son bloc
+
+def _commence(s: dict) -> bool:
+    return s["etat"] in ("en_cours", "termine")
+
+
+def _bloc_vide(message: str) -> dict:
+    return {"erreur": message, "lu_le": None, "a_jour": False}
+
+
+def _message_source(exc: Exception, libelle: str, inconnu: str) -> str:
+    texte = str(exc)
+    if "HTTP 404" in texte or getattr(exc, "statut", None) == 404:
+        return inconnu
+    return texte or f"{libelle} ne répond pas."
+
+
+@app.get("/api/sejours/{sejour_id}/livre-or")
+def api_livre_or(sejour_id: str, rafraichir: bool = False):
+    """Le livre d'or du séjour, lu chez carnet (rattaché par signataire et date : carnet fait ce travail)."""
+    s = ETAT["registre"].sejour(sejour_id)
+    cn = ETAT["carnet"]
+    if not _commence(s):
+        return {"mots": [], **_bloc_vide("")}
+    if not cn.relie():
+        return {"mots": [], **_bloc_vide("carnet n'est pas relié.")}
+
+    def lire():
+        try:
+            return cn.livre_or(sejour_id)
+        except ErreurCarnet as exc:
+            raise RuntimeError(_message_source(exc, "carnet", "carnet ne connaît pas ce séjour (pas encore "
+                                                              "annoncé, ou annulé).")) from exc
+    r = ETAT["lectures"].lire(("livre-or", sejour_id), lire, rafraichir)
+    mots = [{"id": m.get("id"), "message": str(m.get("message") or ""), "signataire": str(m.get("signataire") or ""),
+             "le": str(m.get("le") or "")} for m in (r["valeur"] or [])]
+    return {"mots": mots, "erreur": r["erreur"], "lu_le": r["lu_le"], "a_jour": r["a_jour"]}
+
+
+def _lire_photos(sejour_id: str, rafraichir: bool = False) -> dict:
+    """Lecture (en cache 10 min) des photos d'un séjour chez Sillage : {valeur, erreur, lu_le, a_jour}."""
+    sil = ETAT["abonnes"]["sillage"]
+
+    def lire():
+        try:
+            return sil.lire(f"/registre/sejours/{urllib.parse.quote(sejour_id, safe='')}/photos?limite=24")
+        except RuntimeError as exc:
+            raise RuntimeError(_message_source(exc, "Sillage", "Sillage n'a pas ce séjour (pas encore annoncé, ou "
+                                                               "Sillage pas relié à Registre).")) from exc
+    return ETAT["lectures"].lire(("photos", sejour_id), lire, rafraichir)
+
+
+@app.get("/api/sejours/{sejour_id}/photos")
+def api_photos_sejour(sejour_id: str, rafraichir: bool = False):
+    """Photos du séjour lues chez Sillage ; les miniatures passent par /api/photos/{id} (Registre les relaie)."""
+    s = ETAT["registre"].sejour(sejour_id)
+    sil = ETAT["abonnes"]["sillage"]
+    if not _commence(s):
+        return {"photos": [], "page": False, **_bloc_vide("")}
+    if not sil.relie():
+        return {"photos": [], "page": False, **_bloc_vide("Sillage n'est pas relié.")}
+    r = _lire_photos(sejour_id, rafraichir)
+    v = r["valeur"] if isinstance(r["valeur"], dict) else {}
+    photos = [{"id": p["id"], "date": str(p.get("date") or ""), "personnes": [str(n) for n in p.get("personnes") or []],
+               "miniature": f"/api/photos/{p['id']}"}
+              for p in v.get("photos") or [] if isinstance(p, dict) and ASSET.match(str(p.get("id") or ""))]
+    return {"photos": photos, "page": bool(v.get("page")), "erreur": r["erreur"], "lu_le": r["lu_le"],
+            "a_jour": r["a_jour"]}
+
+
+@app.get("/api/sejours/{sejour_id}/sillage")
+def api_page_sillage(request: Request, sejour_id: str):
+    """Clic sur une photo ou sur « Page Sillage » : Registre redirige vers la page. L'adresse de Sillage ne figure
+    dans aucune réponse JSON, seulement dans cette redirection."""
+    ETAT["registre"].sejour(sejour_id)
+    if not ETAT["abonnes"]["sillage"].relie():
+        raise HTTPException(404, "Sillage n'est pas relié.")
+    lu = _lire_photos(sejour_id)["valeur"]                  # relue si le cache a expiré (la purge l'a pu retirer)
+    page = lu.get("page") if isinstance(lu, dict) else ""
+    if not page or not str(page).startswith("/"):
+        raise HTTPException(404, "Pas de page Sillage pour ce séjour.")
+    adresse = ""
+    if ETAT.get("annuaire") is not None:
+        adresse = ETAT["annuaire"].adresse("Sillage", prive=maison.est_prive(request.url.hostname or ""))
+    adresse = adresse or ETAT["cfg"].sillage_url or ""
+    if not adresse:
+        raise HTTPException(404, "L'adresse de Sillage n'est pas connue.")
+    return RedirectResponse(adresse.rstrip("/") + str(page), status_code=302)
+
+
+@app.get("/api/photos/{asset_id}")
+def api_photo(asset_id: str):
+    """Miniature relayée : le navigateur ne voit ni Sillage, ni Immich, ni le jeton. Type d'image gardé tel quel."""
+    if not ASSET.match(asset_id):
+        raise HTTPException(404, "Photo introuvable.")
+    sil = ETAT["abonnes"]["sillage"]
+    if not sil.relie():
+        raise HTTPException(503, "Sillage n'est pas relié.")
+
+    def charger():
+        return sil.lire(f"/registre/photos/{asset_id}/miniature", brut=True, delai=15)
+    try:
+        octets, type_ = ETAT["miniatures"].lire(asset_id, charger)
+    except RuntimeError as exc:
+        raise HTTPException(404 if "HTTP 404" in str(exc) else 502, str(exc)) from exc
+    type_ = (type_ or "").split(";")[0].strip().lower()
+    if type_ not in TYPES_IMAGE:
+        raise HTTPException(502, "Sillage n'a pas rendu une image.")
+    return Response(octets, media_type=type_, headers={"Cache-Control": "private, max-age=600",
+                                                       "X-Content-Type-Options": "nosniff"})
+
+
+# ---- Personnes : prochain journal et journaux parus (Gazette), alimentation (carnet)
+
+def _gazette():
+    g = ETAT["abonnes"].get("gazette")
+    return g if g is not None and g.relie() else None
+
+
+@app.get("/api/personnes/{personne_id}/prochain")
+def api_prochain(personne_id: str, rafraichir: bool = False):
+    g = _gazette()
+    if g is None:
+        return {"prochain": None, **_bloc_vide("Gazette n'est pas reliée.")}
+    chemin = f"/registre/personnes/{urllib.parse.quote(personne_id, safe='')}/prochain"
+
+    def lire():
+        try:
+            return g.lire(chemin)
+        except RuntimeError as exc:
+            raise RuntimeError(_message_source(exc, "Gazette", "Gazette répond 404 : elle n'est pas reliée à Registre (jeton vide chez Gazette).")) from exc
+    r = ETAT["lectures"].lire(("prochain", personne_id), lire, rafraichir)
+    return {"prochain": r["valeur"], "erreur": r["erreur"], "lu_le": r["lu_le"], "a_jour": r["a_jour"]}
+
+
+@app.put("/api/personnes/{personne_id}/prochain")
+def api_prochain_corriger(request: Request, personne_id: str, corps: dict = Body(...)):
+    """« Corriger » : le prochain journal est la Gazette, ou la Récidive n° 2 à 99, ou le choix est retiré."""
+    _refuser_en_lecture_seule("le numéro du journal ne se corrige pas")
+    journal_ = corps.get("journal")
+    if journal_ not in ("gazette", "recidive", None):
+        raise HTTPException(400, "Journal : « gazette », « recidive » ou rien (retirer le choix).")
+    envoi = {"journal": journal_}
+    if journal_ == "recidive":
+        numero = corps.get("numero")
+        if not isinstance(numero, int) or isinstance(numero, bool) or not 2 <= numero <= 99:
+            raise HTTPException(400, "Numéro de la Récidive : de 2 à 99.")
+        envoi["numero"] = numero
+    g = _gazette()
+    if g is None:
+        raise HTTPException(503, "Gazette n'est pas reliée.")
+    try:
+        rep = g.ecrire(f"/registre/personnes/{urllib.parse.quote(personne_id, safe='')}/prochain", envoi)
+    except RuntimeError as exc:
+        _noter_ecriture("gazette", "numéro du prochain journal non corrigé", str(exc), ok=False)
+        raise HTTPException(502, str(exc)) from exc
+    ETAT["lectures"].oublier(("prochain", personne_id))
+    _noter_ecriture("gazette", f"numéro du prochain journal corrigé par {auteur(request)}", "", ok=True)
+    return {"prochain": rep}
+
+
+@app.get("/api/personnes/{personne_id}/journaux")
+def api_journaux_personne(personne_id: str, rafraichir: bool = False):
+    g = _gazette()
+    if g is None:
+        return {"journaux": [], **_bloc_vide("Gazette n'est pas reliée.")}
+    chemin = f"/registre/personnes/{urllib.parse.quote(personne_id, safe='')}/journaux"
+
+    def lire():
+        try:
+            return g.lire(chemin)
+        except RuntimeError as exc:
+            raise RuntimeError(_message_source(exc, "Gazette", "Gazette répond 404 : elle n'est pas reliée à Registre (jeton vide chez Gazette).")) from exc
+    r = ETAT["lectures"].lire(("journaux", personne_id), lire, rafraichir)
+    journaux = []
+    for j in r["valeur"] or []:
+        if isinstance(j, dict) and CLE_JOURNAL.match(str(j.get("cle") or "")) and ".." not in str(j["cle"]):
+            journaux.append({"cle": j["cle"], "journal": j.get("journal"), "numero": j.get("numero"),
+                             "sejour_id": str(j.get("sejour_id") or ""), "approuve_le": j.get("approuve_le"),
+                             "pdf": f"/api/journaux/{j['cle']}.pdf" if j.get("pdf") else ""})
+    return {"journaux": journaux, "erreur": r["erreur"], "lu_le": r["lu_le"], "a_jour": r["a_jour"]}
+
+
+@app.get("/api/journaux/{cle}.pdf")
+def api_journal_pdf(cle: str):
+    """Un journal paru, en PDF, relayé tel quel depuis Gazette."""
+    if not CLE_JOURNAL.match(cle) or ".." in cle:
+        raise HTTPException(404, "Journal introuvable.")
+    g = _gazette()
+    if g is None:
+        raise HTTPException(503, "Gazette n'est pas reliée.")
+    try:
+        contenu, _ = g.lire(f"/registre/journaux/{cle}.pdf", brut=True, delai=60)
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return Response(contenu, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="journal-{cle[-12:]}.pdf"'})
+
+
+@app.get("/api/personnes/{personne_id}/aliments")
+def api_aliments_personne(personne_id: str):
+    """Alimentation lue chez carnet, en lecture seule : allergies, intolérances et non aimés. Jamais les plaisirs
+    ni la note d'hôte."""
+    cn = ETAT["carnet"]
+    if not cn.relie():
+        return {"aliments": None, **_bloc_vide("carnet n'est pas relié.")}
+    fiche, a_jour = cn.aliments(personne_id)
+    if fiche is None:
+        return {"aliments": None, **_bloc_vide("carnet ne répond pas.")}
+    return {"aliments": {k: fiche[k] for k in ("allergies", "intolerances", "non_aimes", "statut")},
+            "erreur": "", "lu_le": None, "a_jour": a_jour}
+
+
+# ---- Reprise (maître seulement : /api/reprise est dans RESERVEES_MAITRE)
+
+def _executer_reprise(f) -> None:
+    with maison.TACHES.tour("reprise"):
+        f()
+
+
+@app.get("/api/reprise")
+def api_reprise_etat():
+    return {"reprise": ETAT["reprise"].etat, "lecture_seule": ETAT["cfg"].lecture_seule,
+            "ha_relie": ETAT["ha"].relie(), "depuis_defaut": reprise_mod.DEPUIS_DEFAUT.isoformat()}
+
+
+@app.post("/api/reprise")
+def api_reprise_lancer(corps: dict = Body(default={})):
+    depuis = _date_requise(str(corps["depuis"]), "depuis") if corps.get("depuis") else None
+    if not ETAT["ha"].relie():
+        raise Refus("Home Assistant n'est pas relié : rien à reprendre.")
+    return {"reprise": ETAT["reprise"].demarrer(depuis, executeur=_executer_reprise)}
+
+
+@app.post("/api/evenements-a-verifier/{evenement_id}/ecarter")
+def api_ecarter_evenement(evenement_id: int):
+    """Évènement douteux réglé à la main (séjour noté dans Registre, ou sans intérêt) : il quitte la tuile."""
+    _refuser_en_lecture_seule()
+    n = ETAT["base"].executer("UPDATE evenements_a_verifier SET etat = 'ecarte' WHERE id = ? AND etat = 'a_verifier'",
+                              (evenement_id,))
+    if not n:
+        raise HTTPException(404, "Évènement introuvable.")
+    return {"ok": True}
 
 
 def _fiche(sejour_id: str) -> dict:
@@ -589,12 +1008,48 @@ def _jetons_a_supprimer() -> list[dict]:
                                "WHERE j.etat = 'a_supprimer' ORDER BY j.id")
 
 
-def _a_traiter() -> list[dict]:
+def _mots_sans_sejour(complet: bool) -> dict:
+    """Tuile en lecture seule : les mots de carnet rattachés à aucun séjour (renvoi vers carnet). Lue à la demande
+    (cache de 10 min) ; le compteur rapide (badge, /health) n'appelle jamais carnet."""
+    cn = ETAT["carnet"]
+    tuile = {"id": "mots", "nom": "Mots sans séjour", "nombre": 0, "elements": [], "lecture_seule": True, "erreur": ""}
+    if not cn.relie():
+        return {**tuile, "erreur": "carnet n'est pas relié."}
+    if complet:
+        r = ETAT["lectures"].lire(("mots-sans-sejour",), cn.livre_or_sans_sejour)
+        mots, tuile["erreur"] = r["valeur"], r["erreur"]
+    else:
+        mots = ETAT["lectures"].deja_lu(("mots-sans-sejour",))
+    mots = mots or []
+    tuile["nombre"] = len(mots)
+    tuile["elements"] = [{"signataire": str(m.get("signataire") or ""), "message": str(m.get("message") or "")[:300],
+                          "le": str(m.get("le") or "")} for m in mots[:50]]
+    return tuile
+
+
+def _a_traiter(complet: bool = True) -> list[dict]:
     non_recues = ETAT["annonces"].non_recues()
     jetons = _jetons_a_supprimer()
+    attente = ETAT["annonces"].en_attente_de_version()
+    verifier = reprise_mod.evenements_a_verifier(ETAT["base"])
+    jetons_r = reprise_mod.jetons_a_rattacher(ETAT["base"])
+    for r in jetons_r:
+        ch = ETAT["chambres"].get(r["chambre"])
+        r["chambre_nom"] = ch.nom if ch else r["chambre"]
+        r["noms"] = " & ".join(i["nom"] for i in ETAT["registre"]._invites(r["sejour_id"]))
+    rattacher = reprise_mod.invites_a_rattacher(ETAT["base"])
+    for r in rattacher:
+        ch = ETAT["chambres"].get(r["chambre"])
+        r["chambre_nom"] = ch.nom if ch else r["chambre"]
     tuiles = [
         {"id": "annonces", "nom": "Annonces non reçues", "nombre": len(non_recues), "elements": non_recues},
         {"id": "jetons", "nom": "Jetons à supprimer", "nombre": len(jetons), "elements": jetons},
+        {"id": "version", "nom": "Annonces en attente de version", "nombre": attente["nombre"],
+         "elements": attente["abonnes"]},
+        {"id": "evenements", "nom": "Évènements à vérifier", "nombre": len(verifier), "elements": verifier},
+        {"id": "jetons_rattacher", "nom": "Jetons à rattacher", "nombre": len(jetons_r), "elements": jetons_r},
+        {"id": "rattacher", "nom": "Invités à rattacher", "nombre": len(rattacher), "elements": rattacher},
+        _mots_sans_sejour(complet),
     ]
     if ETAT["chambres"].erreur:
         tuiles.insert(0, {"id": "chambres", "nom": "Chambres à régler", "nombre": 1,
@@ -603,12 +1058,13 @@ def _a_traiter() -> list[dict]:
 
 
 def _nombre_a_traiter() -> int:
-    return sum(t["nombre"] for t in _a_traiter())
+    """Le badge et /health : sans les tuiles en lecture seule, et sans jamais appeler carnet."""
+    return sum(t["nombre"] for t in _a_traiter(complet=False) if not t.get("lecture_seule"))
 
 
 @app.get("/api/a-traiter")
-def api_a_traiter():
-    return {"tuiles": _a_traiter()}
+def api_a_traiter(rapide: bool = False):
+    return {"tuiles": _a_traiter(complet=not rapide)}
 
 
 @app.post("/api/envois/{abonne}/{sejour_id}/renvoyer")

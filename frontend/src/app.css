@@ -109,6 +109,9 @@
   @media (max-width: 767px) { .frise { --jour: 2.2rem; --tete: 5.5rem; } }
   .bande { background: color-mix(in oklab, var(--app) 22%, transparent); border: 1px solid color-mix(in oklab, var(--app) 55%, transparent); }
   .bande[data-etat='en_cours'] { background: color-mix(in oklab, var(--app) 38%, transparent); border-color: var(--app); }
+  /* 0.7.0 : séjours terminés grisés ; séjours « test » barrés partout */
+  .bande[data-etat='termine'] { background: color-mix(in oklab, var(--muted-foreground) 14%, transparent); border-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent); color: var(--muted-foreground); }
+  .barre { text-decoration: line-through; text-decoration-thickness: 1px; }
   .aujourdhui { background: color-mix(in oklab, var(--app) 8%, transparent); }
   .chiffre { font-weight: 300; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
 }
