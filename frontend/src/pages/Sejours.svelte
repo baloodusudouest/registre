@@ -6,6 +6,7 @@
   import Plus from '@lucide/svelte/icons/plus'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import Vide from '$lib/components/Vide.svelte'
   import { ajouter, ecart, nomJour, numero, mois, periode, ETATS, noms } from '$lib/format.js'
 
   const JOURS = 29
@@ -90,7 +91,8 @@
   <section aria-label="Séjours à venir" class="mt-10 max-w-2xl">
     <h2 class="mb-3 text-base font-medium">En cours et à venir</h2>
     {#if !donnees.sejours.length}
-      <p class="text-sm text-muted-foreground">Aucun séjour prévu. « Nouveau séjour » pour en noter un.</p>
+      <!-- 0.6.2 (audit du 12/12/2026) : l'action sur place, plutôt que « va chercher le bouton plus haut » -->
+      <Vide titre="Personne n'est attendu pour l'instant." action={{ libelle: 'Noter un séjour', href: '#/nouveau' }} />
     {:else}
       <ul class="divide-y rounded-2xl border bg-card">
         {#each donnees.sejours as s}

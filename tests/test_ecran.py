@@ -292,3 +292,25 @@ def test_fiche_change_les_dates_au_calendrier(navigateur, adresse):
         page.get_by_text("Dates enregistrées.").wait_for()
     finally:
         ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_aucun_sejour_une_action_sur_place(navigateur, adresse, taille):
+    """0.6.2 (audit du 12/12/2026) : la liste vide propose d'en noter un, au lieu de renvoyer au bouton du haut."""
+    import json
+
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        def vider(route):
+            r = route.fetch()
+            corps = r.json()
+            corps["sejours"] = []
+            route.fulfill(response=r, body=json.dumps(corps))
+        page.route("**/api/sejours", vider)
+        page.reload()
+        page.get_by_text("Personne n'est attendu pour l'instant.").wait_for()
+        page.get_by_role("link", name="Noter un séjour").click()
+        page.get_by_role("heading", name="Nouveau séjour").wait_for()
+        _controler(page, erreurs, f"{taille}-sejours-vide")
+    finally:
+        ctx.close()

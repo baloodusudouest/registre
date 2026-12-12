@@ -1,5 +1,8 @@
 # Journal des versions — Registre
 
+## 0.6.2 — 12 décembre 2026 (une action dans la liste vide)
+- **Séjours** (audit « 20 signes » du 12/12/2026) : « Aucun séjour prévu. « Nouveau séjour » pour en noter un. » devient l'état vide du socle 0.13.0 (`lib/components/Vide.svelte`) : « Personne n'est attendu pour l'instant. » et le bouton « Noter un séjour » sur place. Test d'écran `test_aucun_sejour_une_action_sur_place`. **Jamais essayé sur la vraie installation.**
+
 ## 0.6.1 — 12 décembre 2026 (icônes de l'écran d'accueil)
 - **Audit « 20 signes » du 12/12/2026** : `icone-180.png` et `icone-512.png` étaient octet pour octet celles du socle ; l'écran d'accueil de l'iPhone montrait donc l'icône du socle. Refaites depuis `icone.svg` (bandes de séjour vertes). Test `tests/test_icones.py`. **Jamais essayé sur la vraie installation** (ajouter de nouveau Registre à l'écran d'accueil pour voir la nouvelle icône : iOS garde l'ancienne).
 
