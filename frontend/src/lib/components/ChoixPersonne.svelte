@@ -6,11 +6,23 @@
   const champ = 'h-10 rounded-lg border border-input bg-transparent px-3 text-base'
   const liste = `personnes-${id}`
 
+  const cherche = (nom) =>
+    personnes.find((p) => p.nom.toLocaleLowerCase('fr') === nom.trim().toLocaleLowerCase('fr'))
+
   function saisir(e) {
     const nom = e.currentTarget.value
-    const trouve = personnes.find((p) => p.nom.toLocaleLowerCase('fr') === nom.trim().toLocaleLowerCase('fr'))
+    const trouve = cherche(nom)
     invite = { nom, personne_id: trouve ? trouve.personne_id : '' }
   }
+
+  // La liste de carnet arrive après coup (lecture au serveur) : un nom déjà tapé, ou déjà là, doit s'y relier
+  // quand elle arrive. Sans cela, taper avant la fin de la lecture laissait « Nom libre » pour toujours.
+  $effect(() => {
+    if (personnes.length && invite.nom.trim() && !invite.personne_id) {
+      const trouve = cherche(invite.nom)
+      if (trouve) invite = { nom: invite.nom, personne_id: trouve.personne_id }
+    }
+  })
 </script>
 
 <label class="flex flex-col gap-1 text-sm">{libelle}

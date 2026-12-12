@@ -161,8 +161,11 @@ class Registre:
             return "termine"
         return "en_cours" if arrivee <= auj else "reserve"
 
-    def _changer(self, cx, s: dict, quoi: str, champs: dict, auteur: str) -> dict:
-        """Applique `champs` au séjour, version + 1, historique, annonces : tout dans la transaction `cx`."""
+    def _changer(self, cx, s: dict, quoi: str, champs: dict, auteur: str, calendrier: bool = False,
+                 motif: str = "") -> dict:
+        """Applique `champs` au séjour, version + 1, historique, annonces : tout dans la transaction `cx`.
+        `calendrier` (0.7.1) : un séjour repris est aussi annoncé au calendrier, pour que l'évènement d'origine suive ;
+        `motif` : texte libre gardé dans l'historique seulement."""
         if auteur not in AUTEURS:
             raise ValueError(f"auteur inconnu : {auteur}")
         avant = {k: s[k] for k in champs}
@@ -171,9 +174,13 @@ class Registre:
         cx.execute(f"UPDATE sejours SET {sets}, version = ?, maj_le = ? WHERE id = ?",
                    (*champs.values(), version, _iso_maintenant(), s["id"]))
         cx.execute("INSERT INTO historique (sejour_id, quand, quoi, avant, apres, auteur) VALUES (?, ?, ?, ?, ?, ?)",
-                   (s["id"], _iso_maintenant(), quoi, en_json(avant), en_json(champs), auteur))
+                   (s["id"], _iso_maintenant(), quoi, en_json(avant),
+                    en_json({**champs, "motif": motif} if motif else champs), auteur))
         if self.annonces:
-            self.annonces.signaler(s["id"], version)
+            if calendrier:
+                self.annonces.signaler(s["id"], version, calendrier=True)
+            else:
+                self.annonces.signaler(s["id"], version)
         return self.sejour(s["id"])
 
     # ------------------------------------------------------------------ gestes
@@ -347,13 +354,69 @@ class Registre:
 
     # ------------------------------------------------------------------ reprise des calendriers de HA (0.7.0)
 
-    def _occupe_reprise(self, chambre: str, lit: int, arrivee: date, depart: date) -> dict | None:
-        """Contrôle d'occupation PROPRE à la reprise : compte aussi les séjours terminés (`_occupe` les ignore)."""
+    def _occupe_reprise(self, chambre: str, lit: int, arrivee: date, depart: date, sauf: str = "") -> dict | None:
+        """Contrôle d'occupation PROPRE à la reprise : compte aussi les séjours terminés (`_occupe` les ignore).
+        `sauf` : le séjour lui-même (correction de dates)."""
         for s in self.base.lignes("SELECT id, arrivee, depart FROM sejours WHERE chambre = ? AND lit = ? "
-                                  "AND etat IN ('reserve', 'en_cours', 'termine')", (chambre, lit)):
+                                  "AND etat IN ('reserve', 'en_cours', 'termine') AND id != ?", (chambre, lit, sauf)):
             if dates.chevauchent(arrivee, depart, dates.jour(s["arrivee"]), dates.jour(s["depart"])):
                 return s
         return None
+
+    # ------------------------------------------------------------------ « Corriger » un séjour repris (0.7.1)
+    # Exception écrite à la règle « un séjour fini ne se rouvre jamais » : elle ne vaut que pour un séjour REPRIS
+    # (repris = 1), jamais pour un vrai séjour de Registre. Un séjour corrigé de dates reste « terminé ».
+
+    def _repris_a_corriger(self, sejour_id: str) -> dict:
+        s = self._ligne(sejour_id)
+        if not s["repris"]:
+            raise Refus("Seul un séjour repris d'un ancien calendrier se corrige.")
+        if s["etat"] != "termine":
+            raise Refus("Ce séjour repris n'est plus à corriger (il est déjà annulé).")
+        return s
+
+    def apercu_correction(self, sejour_id: str, arrivee, depart) -> dict:
+        """Avant / après d'une correction de dates, sans rien écrire. `conflit` : le message du refus, ou vide."""
+        s = self._repris_a_corriger(sejour_id)
+        a0, d0 = dates.jour(s["arrivee"]), dates.jour(s["depart"])
+        try:
+            a, d = dates.jour(arrivee), dates.jour(depart)
+            dates.verifier(a, d)
+        except (ValueError, TypeError) as exc:
+            raise Refus(f"Dates impossibles : {exc}.", 400) from exc
+        conflit = ""
+        if d >= self.aujourdhui():
+            conflit = "Un séjour repris est un séjour passé : le départ doit être avant aujourd'hui."
+        else:
+            autre = self._occupe_reprise(s["chambre"], s["lit"], a, d, sauf=sejour_id)
+            if autre:
+                conflit = (f"Ces dates chevauchent un autre séjour du même lit "
+                           f"({autre['arrivee']} → {autre['depart']}).")
+        return {"avant": {"arrivee": a0.isoformat(), "depart": d0.isoformat()},
+                "apres": {"arrivee": a.isoformat(), "depart": d.isoformat()},
+                "inchange": (a, d) == (a0, d0), "conflit": conflit}
+
+    def corriger_dates_repris(self, sejour_id: str, auteur: str, arrivee, depart) -> dict:
+        if auteur not in ("maitre", "hote"):
+            raise ValueError("une correction est toujours un geste humain")
+        with self.base.transaction() as cx:
+            s = self._repris_a_corriger(sejour_id)
+            ap = self.apercu_correction(sejour_id, arrivee, depart)
+            if ap["conflit"]:
+                raise Chevauchement(ap["conflit"]) if "chevauchent" in ap["conflit"] else Refus(ap["conflit"])
+            if ap["inchange"]:
+                return self.sejour(sejour_id)
+            champs = {"arrivee": ap["apres"]["arrivee"], "depart": ap["apres"]["depart"]}
+            return self._changer(cx, s, "dates_corrigees", champs, auteur, calendrier=True)
+
+    def n_a_pas_eu_lieu(self, sejour_id: str, auteur: str, motif: str = "") -> dict:
+        if auteur not in ("maitre", "hote"):
+            raise ValueError("un geste « n'a pas eu lieu » est toujours humain")
+        motif = " ".join(str(motif or "").split())[:200]
+        with self.base.transaction() as cx:
+            s = self._repris_a_corriger(sejour_id)
+            return self._changer(cx, s, "n_a_pas_eu_lieu", {"etat": "annule"}, auteur, calendrier=True,
+                                 motif=motif)
 
     def lit_libre_reprise(self, chambre: str, arrivee: date, depart: date) -> int | None:
         """Premier lit libre (lit 1, puis lit 2…) : deux évènements de mêmes dates dans une chambre à deux lits

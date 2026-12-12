@@ -66,12 +66,13 @@ class Annonces:
         self.reveil = None            # asyncio.Event posé par la boucle : réveillée à chaque signalement
         self.lot_repris = LOT_REPRIS
 
-    def signaler(self, sejour_id: str, version: int) -> None:
-        """Appelé dans la transaction du changement : chaque abonné devra recevoir au moins cette version."""
+    def signaler(self, sejour_id: str, version: int, calendrier: bool = False) -> None:
+        """Appelé dans la transaction du changement : chaque abonné devra recevoir au moins cette version.
+        `calendrier` (0.7.1) : pour un séjour repris, le calendrier est aussi concerné (l'évènement d'origine suit)."""
         maintenant = self.horloge()
         repris = bool((self.base.ligne("SELECT repris FROM sejours WHERE id = ?", (sejour_id,)) or {}).get("repris"))
         for nom in self.abonnes:
-            if repris and nom in SANS_REPRIS:
+            if repris and nom in SANS_REPRIS and not (calendrier and nom == "calendrier"):
                 continue
             self.base.executer(
                 "INSERT INTO envois (abonne, sejour_id, version, en_attente_depuis, prochain_essai, maj_le) "
@@ -192,7 +193,9 @@ class Annonces:
         sortie = []
         repris = bool((self.base.ligne("SELECT repris FROM sejours WHERE id = ?", (sejour_id,)) or {}).get("repris"))
         for nom, a in self.abonnes.items():
-            if repris and nom in SANS_REPRIS:
+            deja = repris and nom == "calendrier" and self.base.ligne(
+                "SELECT 1 FROM envois WHERE abonne = ? AND sejour_id = ?", (nom, sejour_id))
+            if repris and nom in SANS_REPRIS and not deja:
                 sortie.append({"abonne": nom, "libelle": a.libelle, "relie": a.relie(), "version": None,
                                "version_recue": None, "a_jour": False, "derniere_erreur": "", "non_concerne": True})
                 continue

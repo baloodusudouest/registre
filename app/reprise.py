@@ -369,3 +369,11 @@ def jetons_a_rattacher(base: Base) -> list[dict]:
     return base.lignes("SELECT s.id AS sejour_id, s.chambre, s.arrivee, s.depart FROM jetons_a_rattacher j "
                        "JOIN sejours s ON s.id = j.sejour_id WHERE j.etat = 'a_rattacher' "
                        "AND s.etat IN ('reserve', 'en_cours') ORDER BY s.arrivee")
+
+
+def evenements_ha_a_corriger(base: Base) -> list[dict]:
+    """0.7.1 : séjours repris corrigés (ou « n'a pas eu lieu ») dont l'évènement de HA est une série répétée ou un
+    évènement horaire : Registre n'y touche pas, c'est à corriger à la main dans HA, puis à cocher."""
+    return base.lignes("SELECT s.id AS sejour_id, s.chambre, s.arrivee, s.depart, s.etat, e.raison "
+                       "FROM evenements_ha_a_corriger e JOIN sejours s ON s.id = e.sejour_id "
+                       "WHERE e.etat = 'a_corriger' ORDER BY s.arrivee")

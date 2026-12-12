@@ -492,3 +492,73 @@ def test_fiche_test_et_rattachement_sur_un_sejour_termine(navigateur, adresse):
         assert page.locator("h1.barre").count() == 0
     finally:
         ctx.close()
+
+
+def test_corriger_les_dates_d_un_sejour_repris(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        page.get_by_role("tab", name="Passés").click()
+        page.locator("[data-passes]").get_by_role("link", name="Gaspard Fabre").click()
+        page.get_by_role("heading", name="Gaspard Fabre").wait_for()
+        page.get_by_role("button", name="Corriger", exact=True).click()
+        boite = page.locator("[data-corriger]")
+        boite.get_by_label("Arrivée").fill(_jour(-151))
+        boite.get_by_label("Départ (inclus)").fill(_jour(-148))
+        boite.locator("[data-apercu]").get_by_text("Après :").wait_for()
+        assert "Avant" in boite.locator("[data-apercu]").inner_text()
+        _controler(page, erreurs, "pc-corriger-dates")
+        boite.get_by_role("button", name="Corriger les dates").click()
+        page.get_by_text("Dates corrigées.").wait_for()
+        assert page.locator("[data-corriger]").count() == 0 and "Terminé" in page.inner_text("header")
+        _controler(page, erreurs, "pc-corriger-dates-fait")
+        # un chevauchement (le séjour de Rémi ou de Sonia, jamais modifié par un test) est refusé avec un message
+        page.get_by_role("button", name="Corriger", exact=True).click()
+        boite = page.locator("[data-corriger]")
+        boite.get_by_label("Arrivée").fill(_jour(-151))
+        boite.get_by_label("Départ (inclus)").fill(_jour(-89))
+        boite.get_by_text("chevauchent").wait_for()
+        assert boite.get_by_role("button", name="Corriger les dates").is_disabled()
+    finally:
+        ctx.close()
+
+
+def test_n_a_pas_eu_lieu_sur_iphone(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.get_by_role("tab", name="Passés").click()
+        page.locator("[data-passes]").get_by_role("link", name="Anaïs Perrin").click()
+        page.get_by_role("heading", name="Anaïs Perrin").wait_for()
+        page.get_by_role("button", name="Corriger", exact=True).click()
+        boite = page.locator("[data-corriger]")
+        boite.get_by_label("N'a pas eu lieu").check()
+        boite.get_by_label("Motif (facultatif)").fill("Annulé par l'invitée")
+        assert boite.get_by_role("button", name="N'a pas eu lieu").is_disabled()
+        boite.get_by_label("Oui, ce séjour n'a pas eu lieu").check()
+        _controler(page, erreurs, "iphone-n-a-pas-eu-lieu")
+        boite.get_by_role("button", name="N'a pas eu lieu").click()
+        page.get_by_text("Séjour marqué : n'a pas eu lieu.").wait_for()
+        assert "Annulé" in page.inner_text("header") and page.get_by_role("button", name="Corriger", exact=True).count() == 0
+        _controler(page, erreurs, "iphone-n-a-pas-eu-lieu-fait")
+    finally:
+        ctx.close()
+
+
+def test_rattacher_tape_avant_la_fin_de_la_lecture_de_carnet(navigateur, adresse):
+    """Cause de l'instabilité de test_fiche_test_et_rattachement… : la liste de carnet arrive après coup ; un nom tapé
+    avant sa réception restait « Nom libre » pour toujours. Ici la réponse est retenue jusqu'après la frappe."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        retenues = []
+        page.get_by_role("tab", name="Passés").click()
+        page.locator("[data-passes]").get_by_role("link", name="Gaspard Fabre").click()
+        page.get_by_role("heading", name="Gaspard Fabre").wait_for()
+        page.route("**/api/personnes", lambda route: retenues.append(route))
+        page.get_by_role("button", name="Relier à carnet").click()
+        page.get_by_label("Personne de carnet").fill("Nora Vidal")
+        page.get_by_text("Nom libre", exact=False).wait_for()
+        assert retenues, "la lecture de carnet devait être en attente"
+        retenues[0].continue_()
+        page.get_by_text("Relié à carnet", exact=True).wait_for()
+        _controler(page, erreurs, "pc-rattacher-liste-tardive")
+    finally:
+        ctx.close()

@@ -4,6 +4,8 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
+> **0.7.1 (12/12/2026)** : geste « Corriger » (dates, ou « n'a pas eu lieu ») sur un séjour REPRIS seulement, maître et hôte ; l'évènement de HA d'origine suit, une série répétée ou un évènement horaire va dans la tuile « Évènement HA à corriger à la main » (migration 4). Correctif de `ChoixPersonne` (liste de carnet tardive). **Jamais essayé sur la vraie installation.**
+
 > **0.7.0 (12/12/2026)** : séjours passés, chambres, personnes, souvenirs, reprise des calendriers de HA (dossier v0.2 et contrat du 12/12/2026 ; livraison d'un seul coup avec Gazette 0.34.0, Sillage 0.29.0, carnet 3.13.0, Registre en dernier). **Jamais essayé sur la vraie installation** : tout est essayé avec de faux services (`tests/faux_ha.py`, `faux_abonne.py` : FauxGazette et FauxSillage, `faux_carnet.py`).
 
 > **0.6.2 (12/12/2026)** : liste des séjours vide avec « Noter un séjour » sur place (composant `Vide` du socle 0.13.0). Jamais essayé sur la vraie installation.
@@ -48,6 +50,8 @@ accents ni casse) ; les vraies routes `/registre/…` de Gazette, Sillage et car
 5. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
 
 ## Pièges
+
+- 0.7.1 : « un séjour fini ne se rouvre jamais » a UNE exception, écrite : `corriger_dates_repris` et `n_a_pas_eu_lieu`, seulement si `repris = 1` et état `termine` (l'état reste `termine` pour une correction de dates). Un séjour repris n'est annoncé au calendrier (`signaler(..., calendrier=True)`) que pour ces deux gestes, jamais aux jetons. Une série répétée ou un évènement horaire d'origine n'est jamais modifié (tuile à corriger à la main). Tests d'écran : la démo est partagée par module, un test qui change un séjour de la démo doit avoir le sien (Gaspard Fabre, Anaïs Perrin) ; ne jamais taper dans `ChoixPersonne` en comptant sur une liste déjà là.
 
 - Calendrier : `occupation.js` doit rester d'accord avec `sejours.lit_libre` / `_occupe` (départ inclus, un lit sur
   toute la période). S'ils divergent, le serveur refuse quand même : jamais d'écrasement.

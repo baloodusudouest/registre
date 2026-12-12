@@ -1,5 +1,17 @@
 # Journal des versions — Registre
 
+## 0.7.1 — 12 décembre 2026 (« Corriger » un séjour repris)
+
+Décision de Julien du 12/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux HA et de faux abonnés.
+
+- **Geste « Corriger »** sur un séjour **repris** seulement (`repris = 1`, maître ou hôte ; refusé en lecture seule, 409 ; refusé 409 sur un vrai séjour). Bouton « Corriger » dans la fiche (onglet Séjour), boîte à deux actions avec aperçu avant / après :
+  - **Corriger les dates** (arrivée, départ inclus) : contrôle d'occupation de la reprise (compte aussi les séjours terminés, jamais le séjour lui-même) ; chevauchement refusé avec un message ; le départ doit rester avant aujourd'hui ; l'aperçu (`apercu: true`) ne fait que lire, permis même en lecture seule ; version + 1, ligne d'historique `dates_corrigees`, annonce à Gazette, Sillage, carnet (le drapeau `repris` reste).
+  - **N'a pas eu lieu** : état `annule`, motif facultatif (200 signes, dans l'historique), annonce.
+  - **Exception écrite à la règle « un séjour fini ne se rouvre jamais »** : seulement pour un séjour repris ; l'état reste `termine` pour une correction de dates.
+- **L'évènement de HA d'origine suit** (décision B) : dates mises à jour, ou évènement supprimé pour « N'a pas eu lieu » ; titre, description et lieu gardés ; évènement déjà disparu : pas recréé. Une **série répétée** (ou un évènement à heure donnée) n'est jamais touchée : tuile « Évènement HA à corriger à la main » (bouton « Corrigé à la main », table `evenements_ha_a_corriger`, migration 4). Un séjour repris n'est annoncé au calendrier que pour ces deux gestes, jamais aux jetons.
+- **Correction d'un test d'écran instable** (`test_fiche_test_et_rattachement_sur_un_sejour_termine`, rouge sur le contrôle « Image Docker » de e3fcbe7, Locator.wait_for 30 s) : cause racine = course dans `ChoixPersonne` : la liste de carnet arrive après coup, et un nom tapé avant sa réception restait « Nom libre » pour toujours (le test tape tout de suite après « Relier à carnet »). Le composant relie maintenant le nom dès que la liste arrive. Test déterministe `test_rattacher_tape_avant_la_fin_de_la_lecture_de_carnet` (réponse retenue jusqu'après la frappe : échoue sans le correctif, passe avec). Ni délai allongé ni nouvel essai.
+- **Tests** : `tests/test_correction.py` (API, faux HA, lecture seule, hôte, série, évènement horaire, évènement disparu) ; écrans PC (dates, chevauchement) et iPhone (« N'a pas eu lieu ») ; démo : deux séjours repris à corriger.
+
 ## 0.7.0 — 12 décembre 2026 (séjours passés, chambres, personnes, souvenirs)
 
 Dossier « Séjours passés, chambres et personnes » v0.2 et contrat d'échange avec Gazette 0.34.0, Sillage 0.29.0 et carnet 3.13.0 (livrés ensemble ; Registre en dernier). **Jamais essayé sur la vraie installation** : tout a été essayé avec de faux services écrits d'après le contrat.

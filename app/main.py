@@ -533,6 +533,40 @@ def api_jeton_rattache(sejour_id: str):
     return {"ok": True}
 
 
+@app.post("/api/sejours/{sejour_id}/corriger-dates")
+def api_corriger_dates(request: Request, sejour_id: str, corps: dict = Body(...)):
+    """0.7.1 — « Corriger les dates » d'un séjour REPRIS. `apercu` : avant / après et conflit éventuel, sans rien écrire
+    (permis en lecture seule) ; sinon la correction, refusée en lecture seule."""
+    reg: Registre = ETAT["registre"]
+    arrivee = _date_requise(str(corps.get("arrivee") or ""), "arrivee").isoformat()
+    depart = _date_requise(str(corps.get("depart") or ""), "depart").isoformat()
+    if corps.get("apercu") is True:
+        return reg.apercu_correction(sejour_id, arrivee, depart)
+    _refuser_en_lecture_seule()
+    reg.corriger_dates_repris(sejour_id, auteur(request), arrivee, depart)
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/n-a-pas-eu-lieu")
+def api_n_a_pas_eu_lieu(request: Request, sejour_id: str, corps: dict = Body(default={})):
+    """0.7.1 — un séjour repris qui n'a pas eu lieu : état annulé, motif facultatif gardé dans l'historique."""
+    _refuser_en_lecture_seule()
+    ETAT["registre"].n_a_pas_eu_lieu(sejour_id, auteur(request), str(corps.get("motif") or ""))
+    return _fiche(sejour_id)
+
+
+@app.post("/api/sejours/{sejour_id}/evenement-corrige")
+def api_evenement_corrige(sejour_id: str):
+    """Coché une fois l'évènement de HA (série répétée, évènement horaire) corrigé à la main."""
+    _refuser_en_lecture_seule()
+    n = ETAT["base"].executer("UPDATE evenements_ha_a_corriger SET etat = 'fait', maj_le = ? WHERE sejour_id = ? "
+                              "AND etat = 'a_corriger'", (datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                          sejour_id))
+    if not n:
+        raise HTTPException(404, "Rien à corriger à la main pour ce séjour.")
+    return {"ok": True}
+
+
 # ---- Souvenirs : chaque source répond seule ; une panne n'éteint que son bloc
 
 def _commence(s: dict) -> bool:
@@ -1037,6 +1071,11 @@ def _a_traiter(complet: bool = True) -> list[dict]:
         ch = ETAT["chambres"].get(r["chambre"])
         r["chambre_nom"] = ch.nom if ch else r["chambre"]
         r["noms"] = " & ".join(i["nom"] for i in ETAT["registre"]._invites(r["sejour_id"]))
+    ha_corriger = reprise_mod.evenements_ha_a_corriger(ETAT["base"])
+    for r in ha_corriger:
+        ch = ETAT["chambres"].get(r["chambre"])
+        r["chambre_nom"] = ch.nom if ch else r["chambre"]
+        r["noms"] = " & ".join(i["nom"] for i in ETAT["registre"]._invites(r["sejour_id"]))
     rattacher = reprise_mod.invites_a_rattacher(ETAT["base"])
     for r in rattacher:
         ch = ETAT["chambres"].get(r["chambre"])
@@ -1048,6 +1087,8 @@ def _a_traiter(complet: bool = True) -> list[dict]:
          "elements": attente["abonnes"]},
         {"id": "evenements", "nom": "Évènements à vérifier", "nombre": len(verifier), "elements": verifier},
         {"id": "jetons_rattacher", "nom": "Jetons à rattacher", "nombre": len(jetons_r), "elements": jetons_r},
+        {"id": "ha_a_corriger", "nom": "Évènement HA à corriger à la main", "nombre": len(ha_corriger),
+         "elements": ha_corriger},
         {"id": "rattacher", "nom": "Invités à rattacher", "nombre": len(rattacher), "elements": rattacher},
         _mots_sans_sejour(complet),
     ]

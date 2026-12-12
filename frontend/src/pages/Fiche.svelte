@@ -31,9 +31,14 @@
   let copie = $state('')
   let occupation = $state({ lits: [[]], aujourdhui: '' })   // lit du séjour, sans lui, pour le calendrier (0.6.0)
   let onglet = $state('sejour')          // 0.7.0 : 'sejour' | 'souvenirs'
+  let action = $state('dates')           // 0.7.1 : 'dates' | 'pas_lieu' (boîte « Corriger » d'un séjour repris)
+  let motif = $state('')
+  let apercu = $state(null)              // {avant, apres, inchange, conflit} : lu au serveur, rien n'est écrit
+  let confirme = $state(false)
   let rattache = $state(null)            // 0.7.0 : {rang, invite} : invité repris en cours de rattachement à carnet
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
+  const corrigeable = $derived(s && s.repris && s.etat === 'termine')
   const commence = $derived(s && (s.etat === 'en_cours' || s.etat === 'termine'))
 
   async function lire() {
@@ -104,6 +109,42 @@
     depart = s.depart
     invites = s.invites.map((i) => ({ ...i }))
     album = s.album
+  }
+
+  let jetonApercu = 0
+  async function lireApercu() {
+    const mien = ++jetonApercu
+    if (!arrivee || !depart) {
+      apercu = null
+      return
+    }
+    try {
+      const r = await api.post(`/api/sejours/${encodeURIComponent(id)}/corriger-dates`, { arrivee, depart, apercu: true })
+      if (mien === jetonApercu) apercu = r
+    } catch (err) {
+      if (mien === jetonApercu) apercu = { conflit: err.message, inchange: false, avant: null, apres: null }
+    }
+  }
+  $effect(() => {
+    if (mode === 'corriger' && action === 'dates') {
+      arrivee, depart
+      lireApercu()
+    }
+  })
+  function ouvrirCorriger() {
+    ouvrir('corriger')
+    action = 'dates'
+    motif = ''
+    confirme = false
+    apercu = null
+  }
+  const corrigerDates = (e) => {
+    e.preventDefault()
+    faire('corriger-dates', { arrivee, depart }, 'Dates corrigées.')
+  }
+  const pasEuLieu = (e) => {
+    e.preventDefault()
+    faire('n-a-pas-eu-lieu', { motif }, "Séjour marqué : n'a pas eu lieu.")
   }
 
   async function lireOccupation() {
@@ -236,6 +277,61 @@
             <Button variant="ghost" onclick={() => (mode = '')}>Pas encore</Button>
           </div>
         </div>
+      {:else if mode === 'corriger'}
+        <div class="mt-4 rounded-xl border p-4 text-sm" data-corriger>
+          <fieldset class="flex flex-col gap-2">
+            <legend class="mb-2 font-medium">Corriger ce séjour repris</legend>
+            <label class="flex min-h-10 items-center gap-2"><input type="radio" bind:group={action} value="dates" />
+              Corriger les dates</label>
+            <label class="flex min-h-10 items-center gap-2"><input type="radio" bind:group={action} value="pas_lieu" />
+              N'a pas eu lieu</label>
+          </fieldset>
+          {#if action === 'dates'}
+            <form class="mt-3 flex flex-col gap-3" onsubmit={corrigerDates}>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="flex flex-col gap-1">Arrivée
+                  <input type="date" bind:value={arrivee} class="h-10 rounded-md border bg-background px-2" /></label>
+                <label class="flex flex-col gap-1">Départ (inclus)
+                  <input type="date" bind:value={depart} class="h-10 rounded-md border bg-background px-2" /></label>
+              </div>
+              {#if apercu}
+                <div data-apercu class="rounded-lg bg-muted/50 p-3">
+                  {#if apercu.avant}
+                    <p>Avant : <span class="tabular-nums">{periode(apercu.avant.arrivee, apercu.avant.depart)}</span></p>
+                    <p>Après : <span class="tabular-nums">{periode(apercu.apres.arrivee, apercu.apres.depart)}</span></p>
+                  {/if}
+                  {#if apercu.conflit}<p class="mt-1 text-destructive" role="alert">{apercu.conflit}</p>
+                  {:else if apercu.inchange}<p class="mt-1 text-muted-foreground">Rien ne change.</p>
+                  {:else}<p class="mt-1 text-muted-foreground">Le séjour reste « Terminé ». L'évènement d'origine de
+                    Home Assistant suit, avec son titre, sa description et son lieu.</p>{/if}
+                </div>
+              {/if}
+              <div class="flex gap-2">
+                <Button type="submit" disabled={attente || session.lecture_seule || !apercu || apercu.conflit || apercu.inchange}>
+                  Corriger les dates</Button>
+                <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
+              </div>
+            </form>
+          {:else}
+            <form class="mt-3 flex flex-col gap-3" onsubmit={pasEuLieu}>
+              <label class="flex flex-col gap-1">Motif (facultatif)
+                <input type="text" bind:value={motif} maxlength="200" class="h-10 rounded-md border bg-background px-2" /></label>
+              <div data-apercu class="rounded-lg bg-muted/50 p-3">
+                <p>Avant : <span class="tabular-nums">{periode(s.arrivee, s.depart)}</span>, Terminé</p>
+                <p>Après : Annulé ; l'évènement d'origine de Home Assistant est supprimé (une série répétée n'est jamais
+                  touchée : elle va dans « À traiter »).</p>
+              </div>
+              <label class="flex min-h-10 items-center gap-2"><input type="checkbox" bind:checked={confirme} />
+                Oui, ce séjour n'a pas eu lieu</label>
+              <div class="flex gap-2">
+                <Button type="submit" variant="destructive" disabled={attente || session.lecture_seule || !confirme}>
+                  N'a pas eu lieu</Button>
+                <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
+              </div>
+            </form>
+          {/if}
+          {#if session.lecture_seule}<p class="mt-2 text-xs text-muted-foreground">Mode lecture seule : rien n'est corrigé.</p>{/if}
+        </div>
       {:else if !fini}
         <div class="mt-4 flex flex-wrap gap-2">
           <Button onclick={() => ouvrir('dates')}>Modifier les dates</Button>
@@ -246,6 +342,11 @@
             <Button variant="outline" onclick={() => ouvrir('terminer')}>Séjour terminé</Button>
           {/if}
           <Button variant="ghost" class="text-destructive" onclick={() => ouvrir('annuler')}>Annuler le séjour</Button>
+        </div>
+      {/if}
+      {#if corrigeable && mode !== 'corriger'}
+        <div class="mt-4">
+          <Button variant="outline" disabled={session.lecture_seule} onclick={ouvrirCorriger}>Corriger</Button>
         </div>
       {/if}
       <!-- 0.7.0 : « test » : sur tout séjour, terminé compris. Il ne compte plus pour Gazette ni pour « habitué ». -->

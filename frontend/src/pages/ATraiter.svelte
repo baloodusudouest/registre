@@ -18,6 +18,7 @@
     evenements: "Évènements de calendrier repris mais douteux : jamais transformés en séjour tout seuls. Note le séjour à la main (Nouveau séjour) si besoin, puis écarte l'évènement.",
     rattacher: "Invités de séjours repris restés en nom libre. Ouvre le séjour, « Relier à carnet » : le nom ne change pas, seule la fiche carnet est rattachée.",
     jetons_rattacher: "Séjours repris d'un évènement de HA dont le jeton d'invité existe déjà dans HA : Registre ne peut pas le retrouver sans jeton administrateur (REGISTRE_HA_TOKEN_ADMIN) et n'en crée pas un second. À rattacher à la main, puis à cocher.",
+    ha_a_corriger: "Séjours repris corrigés (dates, ou « n'a pas eu lieu ») dont l'évènement d'origine est une série répétée ou à heure donnée : Registre n'y touche jamais. À corriger ou supprimer à la main dans le calendrier de Home Assistant, puis à cocher.",
     mots: "Mots du livre d'or rattachés à aucun séjour. Lecture seule : ils se traitent dans carnet.",
   }
   const PAGE = 30
@@ -64,6 +65,15 @@
   async function jetonRattache(e) {
     try {
       await api.post(`/api/sejours/${encodeURIComponent(e.sejour_id)}/jeton-rattache`)
+      await lire()
+    } catch (err) {
+      message = err.message
+    }
+  }
+
+  async function evenementCorrige(e) {
+    try {
+      await api.post(`/api/sejours/${encodeURIComponent(e.sejour_id)}/evenement-corrige`)
       await lire()
     } catch (err) {
       message = err.message
@@ -135,6 +145,13 @@
                     <span class="block text-xs text-muted-foreground">{e.chambre_nom} · {periodeCourte(e.arrivee, e.depart)}</span>
                   </span>
                   <Button size="sm" variant="outline" disabled={session.lecture_seule} onclick={() => jetonRattache(e)}>Rattaché à la main</Button>
+                {:else if t.id === 'ha_a_corriger'}
+                  <span class="min-w-0">
+                    <a class="block break-words font-medium hover:underline" href={'#/sejour/' + e.sejour_id}>{e.noms}</a>
+                    <span class="block text-xs text-muted-foreground">{e.chambre_nom} · {periodeCourte(e.arrivee, e.depart)}</span>
+                    <span class="block text-xs">{e.raison}</span>
+                  </span>
+                  <Button size="sm" variant="outline" disabled={session.lecture_seule} onclick={() => evenementCorrige(e)}>Corrigé à la main</Button>
                 {:else if t.id === 'mots'}
                   <span class="min-w-0"><span class="block break-words">{e.message}</span>
                     <span class="block text-xs text-muted-foreground">{e.signataire}{e.le ? ' · ' + e.le.slice(0, 10) : ''}</span></span>

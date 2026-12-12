@@ -125,6 +125,15 @@ MIGRATIONS = [
         maj_le TEXT NOT NULL
     );
     """,
+    # 4 — 0.7.1 : évènement de HA (série répétée, évènement horaire) que Registre ne touche pas
+    """
+    CREATE TABLE evenements_ha_a_corriger (
+        sejour_id TEXT PRIMARY KEY REFERENCES sejours (id),
+        raison TEXT NOT NULL,
+        etat TEXT NOT NULL DEFAULT 'a_corriger' CHECK (etat IN ('a_corriger', 'fait')),
+        maj_le TEXT NOT NULL
+    );
+    """,
 ]
 
 

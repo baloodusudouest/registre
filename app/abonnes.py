@@ -64,7 +64,12 @@ class AbonneCalendrier:
         evenements = self.ha.evenements(cal, a - fenetre, d + fenetre)
         ev = next((e for e in evenements if str(e.get("uid")) == origine["ha_uid"]), None) \
             or evenement_du_marqueur(evenements, marqueur(annonce["id"]))
+        repris = bool(origine.get("repris"))
         if ev is not None and (ev.get("rrule") or ev.get("recurrence_id")):
+            if repris:
+                self._a_corriger(annonce, "série répétée : l'évènement de HA est à corriger à la main")
+            return annonce["version"]
+        if repris and ev is None:               # corrigé ou annulé ici, déjà disparu de HA : rien à refaire
             return annonce["version"]
         if annonce["etat"] == "annule":
             if ev:
@@ -81,13 +86,25 @@ class AbonneCalendrier:
             self.ha.modifier_evenement(cal, ev["uid"], str(ev.get("summary") or ""), str(ev.get("description") or ""),
                                        a, d, location=str(ev.get("location") or ""))
             _journal(self.base, "calendrier", "évènement d'origine déplacé", annonce["id"])
+        elif not journee and repris and (debut, fin) != (a, dates.fin_exclusive(d)):
+            self._a_corriger(annonce, "évènement horaire : l'évènement de HA est à corriger à la main")
         return annonce["version"]
+
+    def _a_corriger(self, annonce: dict, raison: str) -> None:
+        """Évènement d'origine que Registre ne touche pas (0.7.1) : tuile « Évènement HA à corriger à la main »."""
+        if annonce["etat"] == "annule":
+            raison = raison.replace("à corriger", "à supprimer")
+        self.base.executer("INSERT INTO evenements_ha_a_corriger (sejour_id, raison, etat, maj_le) "
+                           "VALUES (?, ?, 'a_corriger', ?) ON CONFLICT (sejour_id) DO UPDATE SET "
+                           "raison = excluded.raison, etat = 'a_corriger', maj_le = excluded.maj_le",
+                           (annonce["id"], raison, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        _journal(self.base, "calendrier", "évènement d'origine à corriger à la main", annonce["id"], raison)
 
     def livrer(self, annonce: dict) -> int:
         ch = self.chambres.get(annonce["chambre"])
         if not ch or not ch.calendrier:
             return annonce["version"]          # chambre sans calendrier : rien à recopier
-        origine = self.base.ligne("SELECT ha_calendrier, ha_uid FROM sejours WHERE id = ?", (annonce["id"],))
+        origine = self.base.ligne("SELECT ha_calendrier, ha_uid, repris FROM sejours WHERE id = ?", (annonce["id"],))
         if origine and origine["ha_uid"]:
             return self._livrer_origine(annonce, ch, origine)
         a, d = dates.jour(annonce["arrivee"]), dates.jour(annonce["depart"])
