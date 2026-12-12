@@ -1,5 +1,17 @@
 # Journal des versions — Registre
 
+## 0.8.0 — 12 décembre 2026 (ranger le livre d'or depuis Registre)
+
+Dossier « Ranger le livre d'or » et son annexe d'arbitrages (12/12/2026) ; contrat de carnet 3.14.0. **Mise en service : carnet 3.14.0 d'abord, Registre 0.8.0 ensuite.** **Jamais essayé sur la vraie installation** : essayé avec un faux carnet qui simule le contrat (`tests/faux_carnet.py`).
+
+- **Le livre d'or reste chez carnet.** Registre relaie (`app/carnet.py` : `capacites`, `mot_rattacher`, `mot_retour_automatique`, `mot_changer_signataire`, `mot_supprimer`) et ne garde rien ; une erreur de carnet (404, 409, 422, panne) est affichée telle quelle.
+- **Capacité `livre-or-rangement`** lue dans le `/health` de carnet (gardée une minute). Absente, ou Registre/carnet en lecture seule : tuile et menus en lecture seule avec un message clair ; les routes d'écriture répondent 409 (502 si carnet est muet).
+- **Mot = groupe** (`cle`, `cles`, `signataires`, `place`, `motif`) : affiché une fois, rattaché, déplacé, détaché ou supprimé en entier ; `cles_attendues` envoyées (409 si le mot a changé : l'écran relit). Les anciens champs de carnet (`id`, `signataire`, `personne_id`) sont ignorés.
+- **Routes** `/api/livre-or/…` : `PUT {cle}/sejour` (rattacher, déplacer, détacher avec `sejour_id: null`), `DELETE {cle}/sejour?auteur=…` (retour à l'automatique), `PUT {cle}/signataire` (`ancienne_cle` : chaque signataire porte sa `cle`, un signataire sans fiche se change aussi), `DELETE {cle}` (**maître seulement**, 403 pour l'hôte, le bouton n'existe pas pour lui ; le 404 de carnet « mot inconnu » = déjà supprimé = réussi, tout autre 404 est une erreur ; la suppression envoie `?cles=<groupe affiché>&auteur=maitre`, 409 = le mot a changé, l'écran relit), `GET propositions`. Journal des écritures (jamais le texte du mot ni un nom) ; après chaque geste, caches oubliés : livre d'or de tous les séjours, mots sans séjour, prochain journal et journaux des personnes.
+- **Propositions de séjours** (`app/livre_or.py`) : seulement les séjours que carnet a accusés (table `envois`), jamais un annulé ; d'abord ceux où un signataire est invité (`personne_id`, repli sur le nom), puis la même chambre aux dates les plus proches ; recherche par nom ou date (`12/08/2026`, `08/2026`, `2026-08-12`, `12/08`). Un séjour non accusé ou annulé est aussi refusé en écriture (422).
+- **Écrans** : tuile « Mots sans séjour » active (Ranger : Rattacher à un séjour, Changer le signataire, Laisser hors séjour, Supprimer [maître] avec « Supprimer ce mot du livre d'or ? » et message de carnet relayé ; motif « séjour annulé ») ; Souvenirs › Livre d'or (« automatique » / « placé à la main » ; Déplacer, Détacher, Rendre au rangement automatique, Changer le signataire, Supprimer [maître]). Composant `MotLivreOr.svelte`. La tuile est « hors badge » (elle ne compte pas dans le nombre à traiter, qui n'appelle jamais carnet).
+- **Tests** : `tests/test_livre_or.py` (droits hôte/maître, suppression maître seul, lecture seule, capacité absente, 404 d'un DELETE réussi, 409/422 affichés, cache vidé, propositions limitées aux séjours accusés, vrai client HTTP) ; écrans PC et iPhone (tuile, Souvenirs, hôte, lecture seule) ; démo : mots inventés dont un à deux signataires et un sur séjour annulé.
+
 ## 0.7.1 — 12 décembre 2026 (« Corriger » un séjour repris)
 
 Décision de Julien du 12/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux HA et de faux abonnés.

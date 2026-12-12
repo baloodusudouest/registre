@@ -562,3 +562,180 @@ def test_rattacher_tape_avant_la_fin_de_la_lecture_de_carnet(navigateur, adresse
         _controler(page, erreurs, "pc-rattacher-liste-tardive")
     finally:
         ctx.close()
+
+
+# ---------------------------------------------------------------- 0.8.0 : ranger le livre d'or (mots inventés de la démo)
+
+def _mot(page, cle):
+    return page.locator(f'[data-mot="{cle}"]')
+
+
+def _menu_ranger(page, cle):
+    m = _mot(page, cle)
+    m.get_by_role("button", name="Ranger", exact=True).click()
+    return m
+
+
+def _ouvrir_souvenirs(page, adresse):
+    page.goto(adresse + "/#/")
+    page.get_by_role("link", name="Camille Ferrand").first.click()
+    page.get_by_role("heading", name="Camille Ferrand").wait_for()
+    page.get_by_role("tab", name="Souvenirs").click()
+    page.locator("[data-livre-or]").get_by_text("Un séjour dans le calme").wait_for()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_mots_sans_sejour_menus_et_panneaux_sans_debordement(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        page.get_by_role("heading", name="Mots sans séjour").wait_for()
+        _mot(page, "m-nora").wait_for()
+        assert _mot(page, "m-annule").locator("[data-motif]").inner_text() == "séjour annulé"
+        m = _menu_ranger(page, "m-nora")
+        for nom in ("Rattacher à un séjour", "Changer le signataire", "Laisser hors séjour", "Supprimer"):
+            m.get_by_role("button", name=nom, exact=True).wait_for()
+        m.get_by_role("button", name="Rattacher à un séjour").click()
+        m.locator("[data-proposition]").first.wait_for()
+        assert m.locator("[data-proposition]").count() >= 1
+        _controler(page, erreurs, f"{taille}-mots-rattacher")
+        m.get_by_role("button", name="Changer le signataire").click()
+        m.locator("[data-choix-signataire]").wait_for()
+        _controler(page, erreurs, f"{taille}-mots-signataire")
+        m.get_by_role("button", name="Supprimer", exact=True).click()
+        m.get_by_text("Supprimer ce mot du livre d'or ?").wait_for()
+        _controler(page, erreurs, f"{taille}-mots-supprimer")
+        m.get_by_role("button", name="Annuler").last.click()
+        assert m.locator("[data-confirmer-suppression]").count() == 0
+    finally:
+        ctx.close()
+
+
+def test_mots_sans_sejour_rattacher_puis_supprimer_sur_pc(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        _mot(page, "m-maxi").wait_for()
+        m = _menu_ranger(page, "m-maxi")
+        m.get_by_role("button", name="Rattacher à un séjour").click()
+        premiere = m.locator("[data-proposition]").first
+        premiere.wait_for()
+        assert "Maximilien" in premiere.inner_text() and "signataire invité" in premiere.inner_text()   # d'abord son séjour
+        assert "Zoé" not in m.locator("[data-choix-sejour]").inner_text()      # aucun séjour annulé proposé
+        premiere.click()
+        m.locator("[data-confirmer-sejour]").click()
+        page.get_by_text("Mot rattaché au séjour.").wait_for()
+        _mot(page, "m-maxi").wait_for(state="detached")
+        # supprimer : confirmation, puis le message de carnet est relayé
+        m = _menu_ranger(page, "m-passant")
+        m.get_by_role("button", name="Supprimer", exact=True).click()
+        m.get_by_text("Supprimer ce mot du livre d'or ?").wait_for()
+        m.locator("[data-confirmer-suppression]").get_by_role("button", name="Supprimer").click()
+        page.get_by_text("todo.livre_or", exact=False).wait_for()
+        _mot(page, "m-passant").wait_for(state="detached")
+        _controler(page, erreurs, "pc-mots-apres-gestes")
+    finally:
+        ctx.close()
+
+
+def test_mots_sans_sejour_laisser_hors_sejour_sur_iphone(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        m = _menu_ranger(page, "m-nora")
+        m.get_by_role("button", name="Laisser hors séjour").click()
+        page.get_by_text("Mot laissé hors séjour : il reste chez carnet.").wait_for()
+        _mot(page, "m-nora").wait_for(state="detached")
+        _controler(page, erreurs, "iphone-mots-hors-sejour")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_souvenirs_livre_d_or_automatique_a_la_main_et_menu(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        _ouvrir_souvenirs(page, adresse)
+        assert _mot(page, "m-calme").locator("[data-place]").inner_text() == "automatique"
+        duo = _mot(page, "g-duo")
+        assert duo.locator("[data-place]").inner_text() == "placé à la main"
+        assert page.locator('[data-mot="g-duo"]').count() == 1                      # un seul mot, deux signataires
+        assert "Camille Ferrand & Hugo Ferrand" in duo.locator("[data-signataires]").inner_text()
+        m = _menu_ranger(page, "g-duo")
+        for nom in ("Déplacer vers un autre séjour", "Détacher", "Rendre au rangement automatique",
+                    "Changer le signataire", "Supprimer"):
+            m.get_by_role("button", name=nom, exact=True).wait_for()
+        m.get_by_role("button", name="Changer le signataire").click()
+        m.get_by_label("Signataire à remplacer").wait_for()                          # deux signataires : on choisit
+        _controler(page, erreurs, f"{taille}-souvenirs-menu")
+    finally:
+        ctx.close()
+
+
+def test_souvenirs_detacher_deplacer_et_changer_le_signataire_sur_pc(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
+    try:
+        _ouvrir_souvenirs(page, adresse)
+        m = _menu_ranger(page, "m-detache")
+        m.get_by_role("button", name="Détacher").click()
+        page.get_by_text("Mot détaché : il reste chez carnet, hors séjour.").wait_for()
+        _mot(page, "m-detache").wait_for(state="detached")
+        # déplacer, en cherchant le séjour par un nom
+        m = _menu_ranger(page, "m-deplace")
+        m.get_by_role("button", name="Déplacer vers un autre séjour").click()
+        m.get_by_label("Séjour (nom d'invité ou date)").fill("Maximilien")
+        m.locator("[data-proposition]").filter(has_text="Maximilien").first.click()
+        m.locator("[data-confirmer-sejour]").click()
+        page.get_by_text("Mot déplacé vers l'autre séjour.").wait_for()
+        _mot(page, "m-deplace").wait_for(state="detached")
+        # changer un des deux signataires d'un mot de groupe : le mot reste affiché une fois
+        m = _menu_ranger(page, "g-duo")
+        m.get_by_role("button", name="Changer le signataire").click()
+        page.wait_for_function("document.querySelectorAll('datalist option').length > 0")
+        m.get_by_label("Nouveau signataire").fill("Nora Vidal")
+        m.get_by_text("Relié à carnet", exact=True).wait_for()
+        m.get_by_role("button", name="Changer", exact=True).click()
+        page.get_by_text("Signataire changé.").wait_for()
+        page.wait_for_function("document.querySelector('[data-mot=\"g-duo\"] [data-signataires]').innerText.includes('Nora Vidal')")
+        assert page.locator('[data-mot="g-duo"]').count() == 1
+        _controler(page, erreurs, "pc-souvenirs-apres-gestes")
+    finally:
+        ctx.close()
+
+
+def test_hote_n_a_pas_le_bouton_supprimer(navigateur, adresse):
+    from tests import demo
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", demo.CODE)
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        m = _menu_ranger(page, "m-annule")
+        m.get_by_role("button", name="Rattacher à un séjour").wait_for()
+        assert m.get_by_role("button", name="Supprimer", exact=True).count() == 0
+        _ouvrir_souvenirs(page, adresse)
+        m = _menu_ranger(page, "m-calme")
+        m.get_by_role("button", name="Détacher").wait_for()
+        assert m.get_by_role("button", name="Supprimer", exact=True).count() == 0
+        _controler(page, erreurs, "pc-hote-menu-mot")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_carnet_sans_rangement_tuile_et_souvenirs_en_lecture_seule(navigateur, adresse, taille):
+    from app import main
+    carnet = main.ETAT["carnet"]
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    carnet.capacites_annoncees = []
+    try:
+        page.goto(adresse + "/#/a-traiter")
+        page.get_by_role("heading", name="Mots sans séjour").wait_for()
+        page.locator("[data-mots-lecture-seule]").get_by_text("3.14.0", exact=False).wait_for()
+        assert _mot(page, "m-annule").get_by_role("button", name="Ranger", exact=True).is_disabled()
+        _controler(page, erreurs, f"{taille}-mots-lecture-seule")
+        _ouvrir_souvenirs(page, adresse)
+        page.locator("[data-livre-lecture-seule]").get_by_text("3.14.0", exact=False).wait_for()
+        assert _mot(page, "m-calme").get_by_role("button", name="Ranger", exact=True).is_disabled()
+        _controler(page, erreurs, f"{taille}-souvenirs-lecture-seule")
+    finally:
+        carnet.capacites_annoncees = ["livre-or-rangement"]
+        ctx.close()

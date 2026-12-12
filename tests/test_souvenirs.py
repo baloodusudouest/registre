@@ -6,6 +6,7 @@ import dataclasses
 import pytest
 
 from app import main
+from tests.faux_carnet import mot
 
 WEBP = b"RIFF\x08\x00\x00\x00WEBPVP8 "
 
@@ -145,11 +146,12 @@ def test_alimentation_sans_plaisirs_ni_note(maitre, peuple):
 
 def test_souvenirs_livre_d_or_par_source(maitre, peuple):
     sid = peuple["ids"]["alice1"]
-    peuple["carnet"].livres_or[sid] = [{"id": 1, "message": "Merci !", "signataire": "Alice Martin", "personne_id": "p-alice",
-                                        "chambre": "", "le": "2026-08-10"}]
+    peuple["carnet"].livres_or[sid] = [mot("c1", "Merci !", [("p-alice", "Alice Martin")], le="2026-08-10")]
     r = maitre.get(f"/api/sejours/{sid}/livre-or").json()
-    assert r["mots"] == [{"id": 1, "message": "Merci !", "signataire": "Alice Martin", "le": "2026-08-10"}] and r["erreur"] == ""
-    assert "personne_id" not in str(r)
+    assert r["mots"] == [{"cle": "c1", "cles": ["c1"], "message": "Merci !", "chambre": "", "le": "2026-08-10",
+                          "signataires": [{"personne_id": "p-alice", "nom": "Alice Martin", "cle": "c1"}],
+                          "place": "auto", "motif": ""}] and r["erreur"] == ""
+    assert r["rangement"] == {"possible": True, "message": ""}
     # un séjour pas encore commencé n'a pas de souvenirs ; carnet qui ne connaît pas le séjour : message clair
     assert maitre.get(f"/api/sejours/{peuple['ids']['futur']}/livre-or").json()["mots"] == []
     inconnu = maitre.get(f"/api/sejours/{peuple['ids']['bruno1']}/livre-or").json()
@@ -203,7 +205,7 @@ def test_page_sillage_par_redirection_seulement(maitre, peuple):
 def test_une_source_en_panne_n_eteint_que_son_bloc(maitre, peuple):
     sid = peuple["ids"]["alice1"]
     sil, g = peuple["applis"]["sillage"], peuple["applis"]["gazette"]
-    peuple["carnet"].livres_or[sid] = [{"id": 1, "message": "Bravo", "signataire": "Alice Martin", "le": "2026-08-12"}]
+    peuple["carnet"].livres_or[sid] = [mot("c1", "Bravo", [("p-alice", "Alice Martin")])]
     g.pages[f"/registre/sejours/{sid}/journal"] = {"invites": [{"nom": "Alice Martin", "journal": "gazette", "etat": "approuve", "pdf": True}]}
     sil.panne = True
     p = maitre.get(f"/api/sejours/{sid}/photos").json()
@@ -224,11 +226,11 @@ def test_sillage_pas_relie_ou_sans_jeton_est_non_relie(maitre, peuple):
     assert "Sillage n'a pas ce séjour" in r["erreur"] and r["photos"] == []
 
 
-def test_mots_sans_sejour_lecture_seule_et_voyants(maitre, peuple):
-    peuple["carnet"].mots_sans_sejour = [{"id": 9, "message": "Un mot orphelin", "signataire": "Quelqu'un", "personne_id": "",
-                                          "chambre": "", "le": "2026-01-01"}]
+def test_mots_sans_sejour_tuile_active_et_voyants(maitre, peuple):
+    peuple["carnet"].mots_sans_sejour = [mot("c9", "Un mot orphelin", [("", "Quelqu'un")], le="2026-01-01")]
     t = {t["id"]: t for t in maitre.get("/api/a-traiter").json()["tuiles"]}["mots"]
-    assert t["nombre"] == 1 and t["lecture_seule"] and t["elements"][0]["message"] == "Un mot orphelin"
+    assert t["nombre"] == 1 and t["hors_badge"] and t["elements"][0]["message"] == "Un mot orphelin"
+    assert t["elements"][0]["cle"] == "c9" and t["rangement"]["possible"] and not t["lecture_seule"]
     appels = len(peuple["carnet"].appels)
     maitre.get("/api/a-traiter?rapide=true")
     maitre.get("/health")

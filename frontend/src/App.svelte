@@ -57,7 +57,7 @@
 
   async function compter() {
     try {
-      const t = (await api.get('/api/a-traiter?rapide=1')).tuiles.filter((x) => !x.lecture_seule)
+      const t = (await api.get('/api/a-traiter?rapide=1')).tuiles.filter((x) => !x.hors_badge)
       aTraiter = t.reduce((n, x) => n + x.nombre, 0)
     } catch { /* l'écran le dira */ }
   }

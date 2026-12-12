@@ -7,12 +7,14 @@
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { lu } from '$lib/format.js'
+  import MotLivreOr from '$lib/components/MotLivreOr.svelte'
 
-  let { id, s } = $props()
+  let { id, s, session } = $props()
 
   let livre = $state(null)
   let photos = $state(null)
   let journaux = $state(null)
+  let message = $state('')
 
   const base = $derived('/api/sejours/' + encodeURIComponent(id))
   const ETATS_JOURNAL = { approuve: 'Approuvée', a_relire: 'À relire dans Gazette', en_preparation: 'En préparation',
@@ -28,6 +30,12 @@
     ])
   }
 
+  // Après un geste de rangement : le mot a pu quitter ce séjour ; le cache a été vidé, on relit tout de suite
+  function range(texte) {
+    message = texte
+    lire(true)
+  }
+
   onMount(() => lire())
 </script>
 
@@ -35,6 +43,8 @@
   <span>Lectures gardées 10 minutes{livre?.lu_le ? ` (livre d'or lu à ${lu(livre.lu_le)})` : ''}.</span>
   <Button variant="outline" size="sm" onclick={() => lire(true)}>Rafraîchir</Button>
 </div>
+
+{#if message}<p class="mb-4 text-sm" role="status" data-message-livre>{message}</p>{/if}
 
 <div class="grid gap-4 lg:grid-cols-2" data-souvenirs>
   <section class="min-w-0 rounded-2xl border bg-card p-5" aria-labelledby="s-livre" data-livre-or>
@@ -45,13 +55,13 @@
       {#if livre.erreur}<p class="mb-2 text-sm text-muted-foreground" role="status">{livre.erreur}{livre.mots.length ? ' Dernière lecture connue :' : ''}</p>{/if}
       {#if livre.mots.length}
         <ul class="flex flex-col gap-3 text-sm">
-          {#each livre.mots as m (m.id ?? m.message)}
-            <li>
-              <p class="whitespace-pre-line break-words">{m.message}</p>
-              <p class="text-xs text-muted-foreground">{m.signataire}{m.le ? ' · ' + m.le.slice(0, 10) : ''}</p>
-            </li>
+          {#each livre.mots as m (m.cle)}
+            <li><MotLivreOr mot={m} rangement={livre.rangement} maitre={session?.role === 'maitre'} sejourId={id} ontermine={range} /></li>
           {/each}
         </ul>
+        {#if !livre.rangement?.possible && livre.rangement?.message}
+          <p class="mt-3 text-xs text-muted-foreground" role="status" data-livre-lecture-seule>{livre.rangement.message}</p>
+        {/if}
       {:else if !livre.erreur}
         <p class="text-sm text-muted-foreground">Aucun mot dans le livre d'or pour ce séjour.</p>
       {/if}

@@ -10,7 +10,9 @@ Routes
 - l'Anneau : /externe/sauvegarde (MAISON_JETON), /api/maison/services (session ou ANNEAU_CLE) ;
 - 0.7.0 (session, maître ou hôte) : /api/frise, /api/sejours/recherche, /api/chambres/tableau, /api/annuaire…,
   /api/personnes/{id}/prochain|journaux|aliments, Souvenirs (/api/sejours/{id}/livre-or|photos|sillage,
-  /api/photos/{asset}), gestes /api/sejours/{id}/test et /rattacher ; maître seulement : /api/reprise.
+  /api/photos/{asset}), gestes /api/sejours/{id}/test et /rattacher ; maître seulement : /api/reprise ;
+- 0.8.0 (session) : /api/livre-or/propositions, /api/livre-or/{cle}/sejour (PUT, DELETE) et /signataire (PUT) ;
+  maître seulement : DELETE /api/livre-or/{cle} (le livre d'or reste chez carnet ≥ 3.14.0).
 """
 from __future__ import annotations
 
@@ -22,16 +24,16 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from . import __version__, dates, maison
-from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
+from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons, _journal
 from .annonces import Annonces
 from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
 from .base import Base
-from .carnet import Carnet, ErreurCarnet, aliments_de_chambre, nettoyer_listes
-from . import invitation, reprise as reprise_mod, vues
+from .carnet import CAPACITE_RANGEMENT, Carnet, ErreurCarnet, aliments_de_chambre, nettoyer_listes
+from . import invitation, livre_or, reprise as reprise_mod, vues
 from .chambres import Chambres
 from .lectures import Cache, Miniatures
 from .config import APPLI, Config, charger
@@ -309,7 +311,14 @@ def _declarer_services() -> None:
             if exc.statut == 404:
                 return False, "carnet répond mais ne rend pas le livre d'or (carnet 3.13 ? séjour annulé ?)."
             raise
-        return True, "carnet répond : le livre d'or se lit."
+        try:
+            rangement = CAPACITE_RANGEMENT in cn.capacites()
+        except ErreurCarnet:
+            rangement = False
+        if not rangement:
+            return True, ("carnet répond : le livre d'or se lit, mais carnet n'annonce pas « livre-or-rangement » "
+                          "(carnet 3.14.0 attendu) : Registre ne peut pas le ranger.")
+        return True, "carnet répond : le livre d'or se lit et se range."
 
     SERVICES.ajouter("sillage-photos", "Sillage (photos)", genre="maison", cible="sillage",
                      lit="Les miniatures des photos prises pendant un séjour (relayées par Registre : le navigateur ne "
@@ -317,8 +326,10 @@ def _declarer_services() -> None:
                      ecrit="Rien.", regle=lambda: "abonnes" in ETAT and ETAT["abonnes"]["sillage"].relie(),
                      reglage="MAISON_JETON", essai=essai_photos)
     SERVICES.ajouter("carnet-livre-or", "carnet (livre d'or)", genre="maison", cible="carnet",
-                     lit="Les mots du livre d'or des invités d'un séjour, et les mots sans séjour (lecture seule).",
-                     ecrit="Rien.", regle=lambda: "carnet" in ETAT and ETAT["carnet"].relie(),
+                     lit="Les mots du livre d'or des invités d'un séjour, et les mots sans séjour.",
+                     ecrit="Le rangement du livre d'or (rattacher, déplacer, détacher, changer le signataire, "
+                           "supprimer : maître seulement), envoyé à carnet qui l'enregistre ; Registre ne garde rien "
+                           "(carnet 3.14.0).", regle=lambda: "carnet" in ETAT and ETAT["carnet"].relie(),
                      reglage="MAISON_JETON", essai=essai_livre_or)
 
 
@@ -586,13 +597,14 @@ def _message_source(exc: Exception, libelle: str, inconnu: str) -> str:
 
 @app.get("/api/sejours/{sejour_id}/livre-or")
 def api_livre_or(sejour_id: str, rafraichir: bool = False):
-    """Le livre d'or du séjour, lu chez carnet (rattaché par signataire et date : carnet fait ce travail)."""
+    """Le livre d'or du séjour, lu chez carnet : mots placés à la main, puis mots automatiques (signataire et date :
+    carnet fait ce travail). Un mot est un groupe (plusieurs signataires), affiché une fois."""
     s = ETAT["registre"].sejour(sejour_id)
     cn = ETAT["carnet"]
     if not _commence(s):
-        return {"mots": [], **_bloc_vide("")}
+        return {"mots": [], **_bloc_vide(""), "rangement": {"possible": False, "message": ""}}
     if not cn.relie():
-        return {"mots": [], **_bloc_vide("carnet n'est pas relié.")}
+        return {"mots": [], **_bloc_vide("carnet n'est pas relié."), "rangement": {"possible": False, "message": ""}}
 
     def lire():
         try:
@@ -601,9 +613,155 @@ def api_livre_or(sejour_id: str, rafraichir: bool = False):
             raise RuntimeError(_message_source(exc, "carnet", "carnet ne connaît pas ce séjour (pas encore "
                                                               "annoncé, ou annulé).")) from exc
     r = ETAT["lectures"].lire(("livre-or", sejour_id), lire, rafraichir)
-    mots = [{"id": m.get("id"), "message": str(m.get("message") or ""), "signataire": str(m.get("signataire") or ""),
-             "le": str(m.get("le") or "")} for m in (r["valeur"] or [])]
-    return {"mots": mots, "erreur": r["erreur"], "lu_le": r["lu_le"], "a_jour": r["a_jour"]}
+    mots = [livre_or.mot(m) for m in (r["valeur"] or [])]
+    ok, message = _rangement_possible()
+    return {"mots": mots, "erreur": r["erreur"], "lu_le": r["lu_le"], "a_jour": r["a_jour"],
+            "rangement": {"possible": ok, "message": message}}
+
+
+# ---- 0.8.0 : ranger le livre d'or (carnet ≥ 3.14.0). Maître ET hôte, sauf « Supprimer » (maître seulement).
+# Registre relaie vers carnet et ne garde rien : un refus ou une panne de carnet remonte tel quel à l'écran.
+
+def _etat_rangement() -> tuple[bool, str, int]:
+    """(possible, message clair, statut du refus) : Registre pas en lecture seule, carnet relié, joignable, et à jour
+    (capacité annoncée). Refus 409 (rien à faire) ou 502 (carnet muet : réessayer)."""
+    if ETAT["cfg"].lecture_seule:
+        return False, "Registre est en lecture seule : le livre d'or ne se range pas.", 409
+    cn = ETAT["carnet"]
+    if not cn.relie():
+        return False, "carnet n'est pas relié.", 409
+    try:
+        caps = cn.capacites()
+    except ErreurCarnet as exc:
+        return False, f"carnet ne répond pas ({exc}) : le livre d'or ne se range pas pour l'instant.", 502
+    if CAPACITE_RANGEMENT not in caps:
+        return False, ("carnet ne sait pas encore ranger le livre d'or (carnet 3.14.0 ou plus récent attendu) : "
+                       "lecture seule."), 409
+    return True, "", 200
+
+
+def _rangement_possible() -> tuple[bool, str]:
+    ok, message, _ = _etat_rangement()
+    return ok, message
+
+
+def _oublier_livre_or() -> None:
+    """Après chaque geste : livre d'or de TOUS les séjours, tuile des mots sans séjour, pages des personnes."""
+    for debut in livre_or.CACHES_A_OUBLIER:
+        ETAT["lectures"].oublier(debut)
+
+
+def _cle_de_mot(cle: str) -> str:
+    if not livre_or.cle_valide(cle):
+        raise HTTPException(400, "Identifiant de mot invalide.")
+    return cle
+
+
+def _statut_carnet(exc: ErreurCarnet) -> int:
+    return 502 if exc.statut is None or exc.statut >= 500 else exc.statut
+
+
+def _geste_livre_or(request: Request, quoi: str, cle: str, appel, sejour_id: str = ""):
+    """Un geste : refus en lecture seule (Registre, ou carnet qui n'annonce pas la capacité), appel de carnet, journal
+    des écritures (jamais le texte du mot ni un nom), caches oubliés. Rend la réponse de carnet."""
+    _refuser_en_lecture_seule("le livre d'or ne se range pas")
+    ok, message, statut = _etat_rangement()
+    if not ok:
+        raise HTTPException(statut, message)
+    qui = auteur(request)
+    repere = f"mot {cle[:10]}"
+    try:
+        rep = appel()
+    except ErreurCarnet as exc:
+        _oublier_livre_or()                    # carnet a pu changer (409 : le mot a bougé) : l'écran relira du frais
+        _journal(ETAT["base"], "carnet", f"{quoi} refusé ({qui})", sejour_id, f"{repere} : {exc}", ok=False)
+        raise HTTPException(_statut_carnet(exc), str(exc)) from exc
+    _oublier_livre_or()
+    _journal(ETAT["base"], "carnet", f"{quoi} ({qui})", sejour_id, repere, ok=True)
+    return rep
+
+
+@app.get("/api/livre-or/propositions")
+def api_livre_or_propositions(personne: list[str] = Query(default=[]), nom: list[str] = Query(default=[]),
+                              chambre: str = "", le: str = "", q: str = "", sauf: str = ""):
+    """Séjours proposés pour un mot : seulement ceux dont carnet a accusé réception ; d'abord ceux où un signataire
+    est invité, puis la même chambre aux dates les plus proches ; recherche par nom ou date (tous les séjours)."""
+    return {"sejours": livre_or.propositions(ETAT["registre"], personne[:20], nom[:20], chambre[:40], le[:10], q[:60],
+                                             sauf[:80])}
+
+
+@app.put("/api/livre-or/{cle}/sejour")
+def api_livre_or_sejour(request: Request, cle: str, corps: dict = Body(...)):
+    """Rattacher, déplacer ou détacher (`sejour_id` null : « hors séjour », choisi à la main) un mot et tout son groupe."""
+    cle = _cle_de_mot(cle)
+    sejour_id = corps.get("sejour_id")
+    cles = livre_or.cles_valides(corps.get("cles"))
+    if cles is None:
+        raise HTTPException(400, "Liste des lignes du mot invalide.")
+    if sejour_id is not None:
+        if not isinstance(sejour_id, str) or not livre_or.sejour_accuse(ETAT["base"], sejour_id):
+            raise HTTPException(422, "carnet n'a pas (encore) reçu ce séjour : le mot ne peut pas y être rangé.")
+    quoi = "mot du livre d'or laissé hors séjour" if sejour_id is None else "mot du livre d'or rattaché à un séjour"
+    _geste_livre_or(request, quoi, cle,
+                    lambda: ETAT["carnet"].mot_rattacher(cle, sejour_id, auteur(request), cles), sejour_id or "")
+    return {"ok": True}
+
+
+@app.delete("/api/livre-or/{cle}/sejour")
+def api_livre_or_retour_auto(request: Request, cle: str):
+    """Efface le choix fait à la main : le mot retombe sous la règle automatique (signataire et date)."""
+    cle = _cle_de_mot(cle)
+    _geste_livre_or(request, "mot du livre d'or rendu au rangement automatique", cle,
+                    lambda: ETAT["carnet"].mot_retour_automatique(cle, auteur(request)))
+    return {"ok": True}
+
+
+@app.put("/api/livre-or/{cle}/signataire")
+def api_livre_or_signataire(request: Request, cle: str, corps: dict = Body(...)):
+    """Change UN signataire du mot (`ancienne_cle` : la clé de ce signataire, même sans fiche carnet → `personne_id`,
+    une personne connue de carnet)."""
+    cle = _cle_de_mot(cle)
+    _refuser_en_lecture_seule("le livre d'or ne se range pas")
+    ancienne, nouveau = str(corps.get("ancienne_cle") or "").strip(), str(corps.get("personne_id") or "").strip()
+    if not livre_or.cle_valide(ancienne) or not nouveau:
+        raise HTTPException(400, "Le signataire à remplacer et la nouvelle personne sont attendus.")
+    cn = ETAT["carnet"]
+    try:
+        connues = {p["personne_id"] for p in cn.personnes()}
+    except ErreurCarnet as exc:
+        raise HTTPException(502, f"carnet ne répond pas ({exc}) : impossible de vérifier la personne.") from exc
+    if nouveau not in connues:
+        raise HTTPException(400, "Cette personne n'est pas dans carnet.")
+    _geste_livre_or(request, "signataire d'un mot du livre d'or changé", cle,
+                    lambda: cn.mot_changer_signataire(cle, ancienne, nouveau, auteur(request)))
+    return {"ok": True}
+
+
+def _mot_inconnu(exc: ErreurCarnet) -> bool:
+    """Le 404 « mot inconnu » de carnet (et lui seul) veut dire : déjà supprimé."""
+    return exc.statut == 404 and str(exc).strip().rstrip(".").casefold() == "mot inconnu"
+
+
+@app.delete("/api/livre-or/{cle}")
+def api_livre_or_supprimer(request: Request, cle: str, cles: str = ""):
+    """Supprimer le mot (et tout son groupe, `cles` = celles affichées) : maître seulement. 409 de carnet : le mot a
+    changé, relire. Le 404 « mot inconnu » est un succès (déjà supprimé) ; tout autre 404 est affiché."""
+    cle = _cle_de_mot(cle)
+    if auteur(request) != "maitre":
+        raise HTTPException(403, "Seul le maître de maison peut supprimer un mot du livre d'or.")
+    liste = livre_or.cles_valides([c for c in cles.split(",") if c])
+    if liste is None:
+        raise HTTPException(400, "Liste des lignes du mot invalide.")
+
+    def appel():
+        try:
+            return ETAT["carnet"].mot_supprimer(cle, liste, "maitre")
+        except ErreurCarnet as exc:
+            if _mot_inconnu(exc):
+                return {"supprimes": 0, "message": "Ce mot était déjà supprimé."}
+            raise
+    rep = _geste_livre_or(request, "mot du livre d'or supprimé", cle, appel)
+    return {"ok": True, "supprimes": rep.get("supprimes"), "message": str(rep.get("message") or "")}
 
 
 def _lire_photos(sejour_id: str, rafraichir: bool = False) -> dict:
@@ -1043,21 +1201,23 @@ def _jetons_a_supprimer() -> list[dict]:
 
 
 def _mots_sans_sejour(complet: bool) -> dict:
-    """Tuile en lecture seule : les mots de carnet rattachés à aucun séjour (renvoi vers carnet). Lue à la demande
-    (cache de 10 min) ; le compteur rapide (badge, /health) n'appelle jamais carnet."""
+    """Tuile « Mots sans séjour » (0.8.0 : active). Lue à la demande (cache de 10 min) ; le compteur rapide (badge,
+    /health) n'appelle jamais carnet et ne compte pas cette tuile. Un mot est un groupe (`cle`, `cles`)."""
     cn = ETAT["carnet"]
-    tuile = {"id": "mots", "nom": "Mots sans séjour", "nombre": 0, "elements": [], "lecture_seule": True, "erreur": ""}
+    tuile = {"id": "mots", "nom": "Mots sans séjour", "nombre": 0, "elements": [], "hors_badge": True,
+             "lecture_seule": True, "rangement": {"possible": False, "message": ""}, "erreur": ""}
     if not cn.relie():
         return {**tuile, "erreur": "carnet n'est pas relié."}
     if complet:
         r = ETAT["lectures"].lire(("mots-sans-sejour",), cn.livre_or_sans_sejour)
         mots, tuile["erreur"] = r["valeur"], r["erreur"]
+        ok, message = _rangement_possible()
+        tuile["rangement"], tuile["lecture_seule"] = {"possible": ok, "message": message}, not ok
     else:
         mots = ETAT["lectures"].deja_lu(("mots-sans-sejour",))
     mots = mots or []
     tuile["nombre"] = len(mots)
-    tuile["elements"] = [{"signataire": str(m.get("signataire") or ""), "message": str(m.get("message") or "")[:300],
-                          "le": str(m.get("le") or "")} for m in mots[:50]]
+    tuile["elements"] = [{**livre_or.mot(m), "message": str(m.get("message") or "")[:300]} for m in mots[:50]]
     return tuile
 
 
@@ -1099,8 +1259,8 @@ def _a_traiter(complet: bool = True) -> list[dict]:
 
 
 def _nombre_a_traiter() -> int:
-    """Le badge et /health : sans les tuiles en lecture seule, et sans jamais appeler carnet."""
-    return sum(t["nombre"] for t in _a_traiter(complet=False) if not t.get("lecture_seule"))
+    """Le badge et /health : sans les tuiles « hors badge » (mots du livre d'or), et sans jamais appeler carnet."""
+    return sum(t["nombre"] for t in _a_traiter(complet=False) if not t.get("hors_badge"))
 
 
 @app.get("/api/a-traiter")

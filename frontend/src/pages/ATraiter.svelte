@@ -4,6 +4,7 @@
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { quand, periodeCourte } from '$lib/format.js'
+  import MotLivreOr from '$lib/components/MotLivreOr.svelte'
 
   let { session, onchange = () => {} } = $props()
   let tuiles = $state(null)
@@ -19,7 +20,7 @@
     rattacher: "Invités de séjours repris restés en nom libre. Ouvre le séjour, « Relier à carnet » : le nom ne change pas, seule la fiche carnet est rattachée.",
     jetons_rattacher: "Séjours repris d'un évènement de HA dont le jeton d'invité existe déjà dans HA : Registre ne peut pas le retrouver sans jeton administrateur (REGISTRE_HA_TOKEN_ADMIN) et n'en crée pas un second. À rattacher à la main, puis à cocher.",
     ha_a_corriger: "Séjours repris corrigés (dates, ou « n'a pas eu lieu ») dont l'évènement d'origine est une série répétée ou à heure donnée : Registre n'y touche jamais. À corriger ou supprimer à la main dans le calendrier de Home Assistant, puis à cocher.",
-    mots: "Mots du livre d'or rattachés à aucun séjour. Lecture seule : ils se traitent dans carnet.",
+    mots: "Mots du livre d'or rattachés à aucun séjour. « Ranger » : rattacher à un séjour, changer le signataire, laisser hors séjour (le mot reste chez carnet) ou supprimer (maître seulement). Rien n'est gardé ici : carnet enregistre chaque geste.",
   }
   const PAGE = 30
   let afficher = $state({})              // tuile → nombre d'éléments montrés
@@ -153,8 +154,10 @@
                   </span>
                   <Button size="sm" variant="outline" disabled={session.lecture_seule} onclick={() => evenementCorrige(e)}>Corrigé à la main</Button>
                 {:else if t.id === 'mots'}
-                  <span class="min-w-0"><span class="block break-words">{e.message}</span>
-                    <span class="block text-xs text-muted-foreground">{e.signataire}{e.le ? ' · ' + e.le.slice(0, 10) : ''}</span></span>
+                  <div class="min-w-0 flex-1">
+                    <MotLivreOr mot={e} rangement={t.rangement} maitre={session.role === 'maitre'}
+                      ontermine={(m) => { message = m; lire() }} />
+                  </div>
                 {:else}
                   <span>{e.message}</span>
                 {/if}
@@ -166,6 +169,9 @@
           {/if}
         {/if}
         {#if t.erreur}<p class="mt-2 text-xs text-muted-foreground" role="status">{t.erreur}</p>{/if}
+        {#if t.id === 'mots' && t.nombre && t.rangement && !t.rangement.possible}
+          <p class="mt-2 text-xs text-muted-foreground" role="status" data-mots-lecture-seule>{t.rangement.message}</p>
+        {/if}
       </section>
     {/each}
   </div>

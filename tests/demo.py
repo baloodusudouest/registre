@@ -14,7 +14,7 @@ from app import dates, main
 from app.config import Config
 from tests.faux_abonne import FauxAbonne, FauxGazette, FauxSillage
 from tests.faux_ha import FauxHA
-from tests.faux_carnet import FauxCarnet
+from tests.faux_carnet import FauxCarnet, mot
 
 MDP = "mot-de-passe-demo"
 CODE = "code-demo-hote"
@@ -43,7 +43,7 @@ def preparer(dossier: Path) -> None:
                  lien_invite_base="http://ha.demo:8123", wifi_ssid="Wifi-demo", wifi_mdp="mot de passe demo")
     main.ETAT.clear()
     main.ETAT["sans_boucles"] = True
-    applis = [FauxGazette(), FauxSillage(), FauxAbonne("carnet", relie=False)]
+    applis = [FauxGazette(), FauxSillage(), FauxAbonne("carnet")]
     fc = FauxCarnet()
     fc.gens = {"p1": {"nom": "Camille Ferrand", "prenom": "Camille", "immich_id": "im-1"},
                "p2": {"nom": "Hugo Ferrand", "prenom": "Hugo", "immich_id": "im-2"},
@@ -112,10 +112,22 @@ def preparer(dossier: Path) -> None:
         {"id": f"photo-{i}", "date": f"{j(-1)}T1{i}:00:00", "personnes": ["Camille Ferrand"]} for i in range(1, 7)]}
     for i in range(1, 7):
         applis[1].miniatures[f"photo-{i}"] = (_png(40 * i, 200 - 25 * i, 120 + 15 * i), "image/png")
-    fc.livres_or[s1["id"]] = [{"id": 1, "message": "Un séjour dans le calme, merci pour tout.", "signataire": "Camille Ferrand",
-                               "personne_id": "p1", "chambre": "", "le": j(-1)}]
-    fc.mots_sans_sejour = [{"id": 7, "message": "Mot ancien sans date de séjour.", "signataire": "Quelqu'un de passage",
-                            "personne_id": "", "chambre": "", "le": "2025-08-01"}]
+    # 0.8.0 : mots inventés. Séjour en cours de Camille : un mot automatique (jamais touché par les tests), un mot à
+    # DEUX signataires placé à la main, deux autres que les tests rangent. Mots sans séjour : un nom libre, deux
+    # personnes de carnet, un mot sur un séjour annulé.
+    camille, hugo = ("p1", "Camille Ferrand"), ("p2", "Hugo Ferrand")
+    fc.livres_or[s1["id"]] = [
+        mot("m-calme", "Un séjour dans le calme, merci pour tout.", [camille], le=j(-1)),
+        mot("g-duo", "Merci de la part de nous deux, la chambre bleue est un bonheur.", [camille, hugo], le=j(-1),
+            chambre="bleue", place="main", cles=["g-duo", "g-duo-2"]),
+        mot("m-detache", "Mot que l'on détache du séjour.", [camille], le=j(-1)),
+        mot("m-deplace", "Mot placé à la main que l'on déplace.", [camille], le=j(-1), place="main")]
+    fc.mots_sans_sejour = [
+        mot("m-passant", "Mot ancien sans date de séjour.", [("", "Quelqu'un de passage")], le="2025-08-01"),
+        mot("m-nora", "Mot de Nora, à ranger.", [("p5", "Nora Vidal")], le=j(-30), chambre="verte"),
+        mot("m-maxi", "Mot de Maximilien, à rattacher à son séjour.", [("p4", "Maximilien de La Tour-Aubert")],
+            le=j(9), chambre="verte"),
+        mot("m-annule", "Mot dont le séjour a été annulé.", [("p6", "Mathilde Rey")], le=j(-60), motif="sejour_annule")]
     main.ETAT["annonces"].tour()
     main.ETAT["applis_demo"] = applis
 

@@ -26,6 +26,8 @@ PAUSE_PANNE_S = 60
 DELAI_LECTURE_S = 4
 DELAI_ECRITURE_S = 10
 DELAI_LIRE_LIVRE_S = 8
+DUREE_CAPACITES_S = 60
+CAPACITE_RANGEMENT = "livre-or-rangement"      # carnet ≥ 3.14.0 : /health l'annonce dans « capacites »
 
 
 class ErreurCarnet(Exception):
@@ -44,6 +46,7 @@ class Carnet:
         self._personnes: tuple[float, list[dict]] | None = None
         self._aliments: dict[str, tuple[float, dict]] = {}
         self._panne_jusqu = 0.0
+        self._capacites: tuple[float, list[str]] | None = None
 
     def adresse(self) -> str:
         return (self._adresse() or "").rstrip("/")
@@ -130,6 +133,50 @@ class Carnet:
         """Mots rattachés à aucun séjour connu (`sans_sejour=1` est obligatoire : carnet répond 400 sans)."""
         rep = self._appel("GET", "/registre/livre-or", params={"sans_sejour": 1}, delai=DELAI_LIRE_LIVRE_S)
         return [m for m in rep or [] if isinstance(m, dict)]
+
+    # ------------------------------------------------------------------ rangement du livre d'or (carnet ≥ 3.14.0, 0.8.0)
+    # Le livre d'or reste chez carnet : Registre envoie le geste, carnet l'enregistre, rien n'est gardé ici.
+    # Un mot est identifié par sa `cle` stable (jamais l'id SQLite). Un refus de carnet remonte tel quel (ErreurCarnet).
+    def capacites(self) -> list[str]:
+        """Capacités annoncées par le /health de carnet, gardées une minute (une panne remonte)."""
+        maintenant = self._horloge()
+        if self._capacites and maintenant - self._capacites[0] < DUREE_CAPACITES_S:
+            return self._capacites[1]
+        rep = self._appel("GET", "/health", delai=DELAI_LECTURE_S)
+        brut = rep.get("capacites") if isinstance(rep, dict) else None
+        caps = [str(c) for c in brut] if isinstance(brut, list) else []
+        self._capacites = (maintenant, caps)
+        return caps
+
+    @staticmethod
+    def _chemin_mot(cle: str) -> str:
+        return "/registre/livre-or/" + urllib.parse.quote(cle, safe="")
+
+    def mot_rattacher(self, cle: str, sejour_id: str | None, auteur: str, cles_attendues: list[str]) -> dict:
+        """`sejour_id` None : « hors séjour », choisi à la main. 404 mot inconnu, 422 séjour inconnu, 409 mot changé."""
+        rep = self._appel("PUT", self._chemin_mot(cle) + "/sejour",
+                          {"sejour_id": sejour_id, "auteur": auteur, "cles_attendues": list(cles_attendues or [])},
+                          delai=DELAI_ECRITURE_S)
+        return rep if isinstance(rep, dict) else {}
+
+    def mot_retour_automatique(self, cle: str, auteur: str) -> dict:
+        rep = self._appel("DELETE", self._chemin_mot(cle) + "/sejour", params={"auteur": auteur},
+                          delai=DELAI_ECRITURE_S)
+        return rep if isinstance(rep, dict) else {}
+
+    def mot_changer_signataire(self, cle: str, ancienne_cle: str, personne_id: str, auteur: str) -> dict:
+        """`ancienne_cle` : la `cle` du signataire à remplacer (chaque signataire porte la sienne), même sans fiche."""
+        rep = self._appel("PUT", self._chemin_mot(cle) + "/signataire",
+                          {"ancienne_cle": ancienne_cle, "personne_id": personne_id, "auteur": auteur},
+                          delai=DELAI_ECRITURE_S)
+        return rep if isinstance(rep, dict) else {}
+
+    def mot_supprimer(self, cle: str, cles: list[str], auteur: str) -> dict:
+        """{"supprimes": n, "message": …}. `cles` : celles du groupe affiché (409 si le mot a changé). 404 « mot
+        inconnu » : déjà supprimé (traité comme réussi par l'appelant) ; tout autre 404 est une erreur."""
+        rep = self._appel("DELETE", self._chemin_mot(cle), params={"cles": ",".join(cles or []), "auteur": auteur},
+                          delai=DELAI_ECRITURE_S)
+        return rep if isinstance(rep, dict) else {}
 
     # ------------------------------------------------------------------ essai léger (écran Connexion)
     def essai(self) -> tuple[bool, str]:

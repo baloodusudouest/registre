@@ -385,9 +385,9 @@ def test_reprise_par_l_api_puis_a_traiter(maitre, maison_essai):
     assert etat["etat"] == "fini" and etat["rapport"]["crees"] == 1 and etat["rapport"]["a_verifier"] == 1
     tuiles = {t["id"]: t for t in maitre.get("/api/a-traiter").json()["tuiles"]}
     assert tuiles["evenements"]["nombre"] == 1 and tuiles["rattacher"]["nombre"] == 1
-    assert tuiles["mots"]["lecture_seule"] is True
+    assert tuiles["mots"]["hors_badge"] is True
     badge = maitre.get("/health").json()["nombres"]["a_traiter"]
-    assert badge == 2 + tuiles["version"]["nombre"]                  # la tuile en lecture seule ne compte pas
+    assert badge == 2 + tuiles["version"]["nombre"]                  # la tuile des mots ne compte pas
     eid = tuiles["evenements"]["elements"][0]["id"]
     assert maitre.post(f"/api/evenements-a-verifier/{eid}/ecarter").status_code == 200
     assert {t["id"]: t["nombre"] for t in maitre.get("/api/a-traiter").json()["tuiles"]}["evenements"] == 0

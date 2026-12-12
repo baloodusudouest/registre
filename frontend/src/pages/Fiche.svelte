@@ -239,7 +239,7 @@
   {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
 
   {#if onglet === 'souvenirs' && commence}
-    <Souvenirs {id} {s} />
+    <Souvenirs {id} {s} {session} />
   {:else}
   <div class="grid gap-4 lg:grid-cols-2">
     <!-- Séjour -->
