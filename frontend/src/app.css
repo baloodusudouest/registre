@@ -105,8 +105,9 @@
   .titre { font-size: 2rem; line-height: 1.1; font-weight: 300; letter-spacing: -0.035em; }
   .etiquette { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted-foreground); }
   /* Frise des séjours : la page du registre. Les jours en colonnes, une ligne par lit. */
-  .frise { --jour: 2.6rem; --tete: 8.5rem; display: grid; grid-template-columns: var(--tete) repeat(var(--n), var(--jour)); }
-  @media (max-width: 767px) { .frise { --jour: 2.2rem; --tete: 5.5rem; } }
+  /* 0.10.0 : deux semaines qui remplissent la largeur ; une colonne ne descend pas sous --jour (sinon la frise défile). */
+  .frise { --jour: 2.2rem; --tete: 8.5rem; display: grid; grid-template-columns: var(--tete) repeat(var(--n), minmax(var(--jour), 1fr)); }
+  @media (max-width: 767px) { .frise { --jour: 1.35rem; --tete: 3rem; } }
   .bande { background: color-mix(in oklab, var(--app) 22%, transparent); border: 1px solid color-mix(in oklab, var(--app) 55%, transparent); }
   .bande[data-etat='en_cours'] { background: color-mix(in oklab, var(--app) 38%, transparent); border-color: var(--app); }
   /* 0.7.0 : séjours terminés grisés ; séjours « test » barrés partout */

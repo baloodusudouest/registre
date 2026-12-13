@@ -319,6 +319,31 @@ def test_aucun_sejour_une_action_sur_place(navigateur, adresse, taille):
 # ---------------------------------------------------------------- 0.7.0 : passés, chambres, personnes, Souvenirs
 
 @pytest.mark.parametrize("taille", list(TAILLES))
+def test_frise_deux_semaines_du_lundi(navigateur, adresse, taille):
+    """0.10.0 : la frise montre 14 jours, du lundi au dimanche, sans défiler ; « Semaine » avance de 7 jours."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        frise = page.locator("[data-frise]")
+        frise.wait_for()
+        entetes = frise.locator(".frise > div.flex-col")
+        assert entetes.count() == 14
+        assert entetes.first.inner_text().split()[-2] == "lu"
+        assert entetes.nth(13).inner_text().split()[-2] == "di"
+        assert frise.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), "la frise ne doit plus défiler"
+        premier = entetes.first.inner_text().split()[-1]
+        page.get_by_role("button", name="Avancer d'une semaine").click()
+        page.wait_for_function(f"() => document.querySelector('[data-frise] .frise > div.flex-col:nth-child(2)')"
+                               f".innerText.trim().split(/\\s+/).pop() !== '{premier}'")
+        assert entetes.first.inner_text().split()[-2] == "lu"
+        page.get_by_role("button", name="Aujourd'hui").click()
+        page.wait_for_function(f"() => document.querySelector('[data-frise] .frise > div.flex-col:nth-child(2)')"
+                               f".innerText.trim().split(/\\s+/).pop() === '{premier}'")
+        _controler(page, erreurs, f"{taille}-frise-semaine")
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
 def test_passes_recherche_et_frise_qui_recule(navigateur, adresse, taille):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
@@ -333,9 +358,9 @@ def test_passes_recherche_et_frise_qui_recule(navigateur, adresse, taille):
         assert passes.get_by_label("Année").locator("option").count() >= 2
         _controler(page, erreurs, f"{taille}-sejours-passes")
         page.get_by_role("tab", name="En cours et à venir").click()
-        page.get_by_role("button", name="Reculer de quatre semaines").click()
-        page.get_by_role("button", name="Reculer de quatre semaines").click()
-        page.get_by_role("button", name="Reculer de quatre semaines").click()
+        # 0.10.0 : la frise montre deux semaines (du lundi) et recule d'une semaine ; Paul Durand est à j-60…j-57
+        for _ in range(9):
+            page.get_by_role("button", name="Reculer d'une semaine").click()
         bande = page.locator("[data-frise] a[data-etat='termine']", has_text="Paul Durand")
         bande.wait_for()
         _controler(page, erreurs, f"{taille}-frise-reculee")

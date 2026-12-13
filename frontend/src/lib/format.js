@@ -14,6 +14,11 @@ export function ajouter(isoJour, n) {
   d.setUTCDate(d.getUTCDate() + n)
   return iso(d)
 }
+// 0.10.0 : lundi de la semaine du jour donné (la frise est calée du lundi au dimanche)
+export function lundi(isoJour) {
+  const n = jour(isoJour).getUTCDay()
+  return ajouter(isoJour, -((n + 6) % 7))
+}
 export function ecart(a, b) {
   return Math.round((jour(b) - jour(a)) / 86400000)
 }

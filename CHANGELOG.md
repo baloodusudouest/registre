@@ -1,5 +1,14 @@
 # Journal des versions — Registre
 
+## 0.10.0 — 13 décembre 2026 (frise : une semaine à la fois)
+
+Demande de Julien du 13/12/2026 : avec quatre semaines affichées, les derniers jours étaient cachés à droite. **Jamais essayé sur la vraie installation.**
+
+- La frise des séjours montre **deux semaines, du lundi au dimanche** ; les colonnes s'élargissent pour remplir la largeur (plus de défilement sur PC ; sur iPhone, colonnes étroites, défilement dans son cadre seulement si l'écran est plus étroit qu'un iPhone).
+- Boutons « ‹ Semaine » et « Semaine › » : un pas de 7 jours (au lieu de 28). « Aujourd'hui » revient au lundi de la semaine en cours.
+- Bandes placées en pourcentage de la ligne (`format.js` : `lundi()`), plus en largeur fixe de colonne.
+- Tests : `test_frise_deux_semaines_du_lundi` (14 jours, lundi → dimanche, aucun défilement, pas d'une semaine, retour à aujourd'hui), `test_passes_recherche_et_frise_qui_recule` recule de 9 semaines.
+
 ## 0.9.0 — 13 décembre 2026 (contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0)
 
 Choix de Julien du 13/12/2026 : l'icône « À traiter » de l'Anneau reprend chaque tuile « À traiter » de chaque appli ; un toucher ouvre Registre sur cette tuile. **Jamais essayé sur la vraie installation** : essayé avec les faux services des tests.
