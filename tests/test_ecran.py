@@ -739,3 +739,20 @@ def test_carnet_sans_rangement_tuile_et_souvenirs_en_lecture_seule(navigateur, a
     finally:
         carnet.capacites_annoncees = ["livre-or-rangement"]
         ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_a_traiter_ouvert_sur_une_tuile_par_l_anneau(navigateur, adresse, taille):
+    """Contrat 4 : « #/a-traiter?tuile=<id> » ouvre l'écran « À traiter » (la route ignore ce qui suit « ? »),
+    l'élément #<id> existe et reçoit le focus ; aucune erreur de page."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.goto(adresse + "/#/a-traiter?tuile=mots")
+        page.get_by_role("heading", name="À traiter").wait_for()
+        page.locator("section#mots").wait_for()
+        page.wait_for_function("document.activeElement && document.activeElement.id === 'mots'")
+        for ident in ("annonces", "jetons-rattacher", "ha-a-corriger"):
+            assert page.locator(f"section#{ident}").count() == 1
+        _controler(page, erreurs, f"{taille}-a-traiter-tuile")
+    finally:
+        ctx.close()

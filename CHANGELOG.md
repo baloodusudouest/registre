@@ -1,5 +1,14 @@
 # Journal des versions — Registre
 
+## 0.9.0 — 13 décembre 2026 (contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0)
+
+Choix de Julien du 13/12/2026 : l'icône « À traiter » de l'Anneau reprend chaque tuile « À traiter » de chaque appli ; un toucher ouvre Registre sur cette tuile. **Jamais essayé sur la vraie installation** : essayé avec les faux services des tests.
+
+- **`GET /api/maison/a-traiter`** (monté par `maison.py` 0.12.0, session ou `ANNEAU_CLE`, jamais le jeton commun) : même calcul que l'écran (`_a_traiter`, complet), sans second calcul. Tuiles publiées : « Chambres à régler » (`chambres`), « Annonces non reçues » (`annonces`), « Jetons à supprimer » (`jetons`), « Évènements à vérifier » (`evenements`), « Jetons à rattacher » (`jetons-rattacher`), « Évènement HA à corriger à la main » (`ha-a-corriger`), « Invités à rattacher » (`rattacher`), « Mots sans séjour » (`mots`). Pas « Annonces en attente de version » : c'est une information, rien à décider.
+- **Après chaque geste d'écriture réussi** (POST, PUT, PATCH, DELETE hors `/api/maison/`), le calcul gardé 60 s est oublié (`A_TRAITER.oublier()`, un seul endroit : middleware).
+- **Écran** : chaque tuile porte `id` (les `_` deviennent `-`), `AllerALaTuile` défile jusqu'à elle ; le routeur ignore ce qui suit « ? » (`#/a-traiter?tuile=mots`).
+- **Tests** : `tests/test_a_traiter_anneau.py` (accès, ids et nombres égaux à l'écran, geste puis relecture, chambres) ; écran PC et iPhone `test_a_traiter_ouvert_sur_une_tuile_par_l_anneau`.
+
 ## 0.8.0 — 12 décembre 2026 (ranger le livre d'or depuis Registre)
 
 Dossier « Ranger le livre d'or » et son annexe d'arbitrages (12/12/2026) ; contrat de carnet 3.14.0. **Mise en service : carnet 3.14.0 d'abord, Registre 0.8.0 ensuite.** **Jamais essayé sur la vraie installation** : essayé avec un faux carnet qui simule le contrat (`tests/faux_carnet.py`).

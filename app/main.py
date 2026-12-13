@@ -337,6 +337,31 @@ _declarer_services()
 maison.monter_services(app, SERVICES, lambda r: role_de(r) is not None)
 
 
+def _tuiles_a_traiter() -> list[dict]:
+    """Contrat 4 (socle 0.12.0) : les tuiles de l'écran « À traiter », MÊME calcul que GET /api/a-traiter (complet).
+    Ids courts (tirets, pas de « _ ») = ids du DOM de l'écran. Pas la tuile « Annonces en attente de version » : c'est
+    une information (rien à décider ici). Libellés génériques, aucun nom de personne."""
+    sortie = []
+    for t in _a_traiter(complet=True):
+        if t["id"] == "version":
+            continue
+        sortie.append({"id": t["id"].replace("_", "-"), "nom": t["nom"], "nombre": t["nombre"]})
+    return sortie
+
+
+A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter, lambda r: role_de(r) is not None, lien="#/a-traiter")
+
+
+@app.middleware("http")
+async def _oublier_a_traiter(request: Request, appel):
+    """Après tout geste d'écriture réussi, le calcul gardé pour l'Anneau est oublié (la lecture suivante recalcule)."""
+    reponse = await appel(request)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and reponse.status_code < 400 \
+            and not request.url.path.startswith("/api/maison/"):
+        A_TRAITER.oublier()
+    return reponse
+
+
 # ================================================================ public
 
 @app.get("/health")

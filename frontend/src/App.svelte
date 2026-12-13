@@ -37,7 +37,7 @@
   let aTraiter = $state(0)
 
   function lireRoute() {
-    const [page, id] = location.hash.replace(/^#\/?/, '').split('/')
+    const [page, id] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/')
     if (page === 'sejour' && id) return { page: 'sejour', id }
     if (page === 'nouveau') return { page: 'nouveau' }
     if (page === 'personne' && id) return { page: 'personne', id: decodeURIComponent(id) }

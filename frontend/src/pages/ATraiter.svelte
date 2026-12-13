@@ -5,6 +5,7 @@
   import { Button } from '$lib/components/ui/button/index.js'
   import { quand, periodeCourte } from '$lib/format.js'
   import MotLivreOr from '$lib/components/MotLivreOr.svelte'
+  import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'
 
   let { session, onchange = () => {} } = $props()
   let tuiles = $state(null)
@@ -97,13 +98,15 @@
 {#if erreur}<p class="text-sm text-destructive" role="alert">{erreur}</p>{/if}
 {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
 
+<AllerALaTuile pret={tuiles !== null} />
+
 {#if tuiles}
   {#if tuiles.every((t) => t.nombre === 0)}
     <p class="text-muted-foreground">Rien n'attend. Tous les services sont à jour.</p>
   {/if}
   <div class="grid gap-4 md:grid-cols-2">
     {#each tuiles as t}
-      <section class={['rounded-2xl border p-5', t.nombre ? 'bg-card' : 'bg-transparent']} aria-labelledby={'t-' + t.id}>
+      <section id={t.id.replaceAll('_', '-')} class={['rounded-2xl border p-5', t.nombre ? 'bg-card' : 'bg-transparent']} aria-labelledby={'t-' + t.id}>
         <div class="flex items-baseline justify-between gap-3">
           <h2 id={'t-' + t.id} class="font-medium">{t.nom}</h2>
           <span class={['chiffre text-3xl', t.nombre ? 'text-primary' : 'text-muted-foreground']}>{t.nombre}</span>
