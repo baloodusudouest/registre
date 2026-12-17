@@ -862,6 +862,99 @@ def api_photo(asset_id: str):
                                                        "X-Content-Type-Options": "nosniff"})
 
 
+# ---- 0.11.0 : souvenirs de tous les séjours d'une personne (fiche Personne)
+# Une carte par séjour : tous les mots du livre d'or du séjour (lecture seule) et 6 photos. On réutilise les lectures
+# des Souvenirs d'un séjour (même cache de 10 minutes) ; au plus 4 séjours lus en même temps ; une source en panne
+# n'est plus appelée pour la suite de la fiche (on sert ce qui est déjà gardé), pour ne pas attendre séjour par séjour.
+
+PHOTOS_PAR_SEJOUR = 6
+PHOTOS_MAX_LUES = 24             # Sillage rend 24 photos au plus par séjour (`?limite=24`)
+SOUVENIRS_EN_MEME_TEMPS = 4
+INCONNUS = ("carnet ne connaît pas ce séjour", "Sillage n'a pas ce séjour", "carnet n'est pas relié",
+            "Sillage n'est pas relié")
+
+
+def _est_panne(message: str) -> bool:
+    return bool(message) and not message.startswith(INCONNUS)
+
+
+def _livre_garde(sejour_id: str, message: str) -> dict:
+    garde = ETAT["lectures"].deja_lu(("livre-or", sejour_id))
+    return {"mots": [livre_or.mot(m) for m in (garde or [])], "erreur": message}
+
+
+def _photos_gardees(sejour_id: str, message: str) -> dict:
+    garde = ETAT["lectures"].deja_lu(("photos", sejour_id))
+    v = garde if isinstance(garde, dict) else {}
+    photos = [{"id": p["id"], "date": str(p.get("date") or ""), "personnes": [str(n) for n in p.get("personnes") or []],
+               "miniature": f"/api/photos/{p['id']}"}
+              for p in v.get("photos") or [] if isinstance(p, dict) and ASSET.match(str(p.get("id") or ""))]
+    return {"photos": photos, "page": bool(v.get("page")), "erreur": message}
+
+
+def _souvenirs_de(sejour_id: str, rafraichir: bool, carnet_coupe: str, sillage_coupe: str) -> tuple[dict, dict]:
+    livre = (_livre_garde(sejour_id, carnet_coupe) if carnet_coupe
+             else api_livre_or(sejour_id, rafraichir))
+    photos = (_photos_gardees(sejour_id, sillage_coupe) if sillage_coupe
+              else api_photos_sejour(sejour_id, rafraichir))
+    return livre, photos
+
+
+@app.get("/api/annuaire/souvenirs")
+def api_annuaire_souvenirs(cle: str, rafraichir: bool = False):
+    """Reprise des séjours d'une personne : résumé (séjours, jours, mots, photos, premier et dernier séjour ; les
+    séjours test ne comptent pas) et, pour chaque séjour commencé, tous les mots du livre d'or (lecture seule : ranger
+    un mot se fait depuis le séjour) et ses 6 premières photos. Lecture seule, jamais d'écriture chez carnet ni Sillage."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    f = vues.fiche_personne(ETAT["registre"], cle[:200])
+    if f is None:
+        raise HTTPException(404, "Personne introuvable.")
+    commences = [s for s in f["sejours"] if s["etat"] in ("en_cours", "termine")]
+    lus: dict[str, tuple[dict, dict]] = {}
+    coupe = {"carnet": "", "sillage": ""}
+    with ThreadPoolExecutor(max_workers=SOUVENIRS_EN_MEME_TEMPS) as pool:
+        for i in range(0, len(commences), SOUVENIRS_EN_MEME_TEMPS):
+            lot = commences[i:i + SOUVENIRS_EN_MEME_TEMPS]
+            c, s_ = coupe["carnet"], coupe["sillage"]
+            for sej, r in zip(lot, pool.map(lambda x: _souvenirs_de(x["id"], rafraichir, c, s_), lot)):
+                lus[sej["id"]] = r
+            # coupe-circuit : tout le lot en panne chez une source = on ne l'appelle plus pour cette fiche
+            if not coupe["carnet"] and all(_est_panne(lus[x["id"]][0]["erreur"]) for x in lot):
+                coupe["carnet"] = "carnet ne répond pas : dernière lecture connue seulement."
+            if not coupe["sillage"] and all(_est_panne(lus[x["id"]][1]["erreur"]) for x in lot):
+                coupe["sillage"] = "Sillage ne répond pas : dernière lecture connue seulement."
+
+    sortie, mots_total, photos_total, photos_plus = [], 0, 0, False
+    for s in f["sejours"]:
+        jours = (dates.jour(s["depart"]) - dates.jour(s["arrivee"])).days + 1
+        carte = {**s, "jours": jours, "mots": [], "livre_erreur": "", "photos": [], "photos_total": 0,
+                 "photos_plus": False, "page": False, "photos_erreur": ""}
+        if s["id"] in lus:
+            livre, photos = lus[s["id"]]
+            liste = photos.get("photos") or []
+            carte.update(mots=livre.get("mots") or [], livre_erreur=livre.get("erreur") or "",
+                         photos=liste[:PHOTOS_PAR_SEJOUR], photos_total=len(liste),
+                         photos_plus=len(liste) >= PHOTOS_MAX_LUES, page=bool(photos.get("page")),
+                         photos_erreur=photos.get("erreur") or "")
+            if not s["test"]:
+                mots_total += len(carte["mots"])
+                photos_total += len(liste)
+                photos_plus = photos_plus or carte["photos_plus"]
+        sortie.append(carte)
+
+    vrais = [s for s in sortie if not s["test"]]
+    faits = [s for s in vrais if s["quand"] != "a_venir"]
+    a_venir = sorted((s for s in vrais if s["quand"] == "a_venir"), key=lambda s: s["arrivee"])
+    resume = {"sejours": len(vrais), "jours": sum(s["jours"] for s in vrais), "mots": mots_total,
+              "photos": photos_total, "photos_plus": photos_plus,
+              "premier": min((s["arrivee"] for s in vrais), default=""),
+              "dernier": max((s["arrivee"] for s in faits), default=""),
+              "prochain": a_venir[0]["arrivee"] if a_venir else ""}
+    return {"cle": f["cle"], "resume": resume, "sejours": sortie,
+            "carnet_erreur": coupe["carnet"], "sillage_erreur": coupe["sillage"]}
+
+
 # ---- Personnes : prochain journal et journaux parus (Gazette), alimentation (carnet)
 
 def _gazette():

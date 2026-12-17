@@ -421,6 +421,17 @@ def test_personnes_et_corriger_le_prochain_journal(navigateur, adresse, taille):
         texte = alim.inner_text()
         assert "bonbons acidulés" not in texte and "thé le matin" not in texte      # jamais plaisirs ni note
         assert page.locator("[data-sejours] a").count() >= 2
+        # 0.11.0 : reprise des séjours avec le livre d'or et les photos de chacun (lecture seule)
+        reprise = page.locator("[data-reprise]")
+        reprise.locator("[data-resume]").wait_for()
+        assert "séjours" in reprise.locator("[data-resume]").inner_text().lower()
+        carte = reprise.locator("[data-carte-sejour]").first
+        carte.get_by_text("Un séjour dans le calme, merci pour tout.").wait_for()
+        assert carte.get_by_role("button", name="Ranger").count() == 0                     # lecture seule
+        carte.locator("[data-photos-sejour] img").first.wait_for()
+        assert carte.locator("[data-photos-sejour] img").count() == 6
+        page.wait_for_function("[...document.querySelectorAll('[data-photos-sejour] img')]"
+                               ".every(i => i.complete && i.naturalWidth > 0)")
         _controler(page, erreurs, f"{taille}-personne")
         prochain.get_by_role("button", name="Corriger").click()
         prochain.get_by_label("Numéro de la Récidive").fill("6")

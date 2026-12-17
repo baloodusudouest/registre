@@ -1,5 +1,14 @@
 # Journal des versions — Registre
 
+## 0.11.0 — 17 décembre 2026 (fiche Personne : séjours, livre d'or et photos de tous ses séjours)
+
+Demande de Julien du 17/12/2026 : en ouvrant une personne, retrouver tous ses séjours avec leur livre d'or et leurs photos. Choix : une carte par séjour ; résumé (nombres, premier et dernier séjour) ; tous les mots du séjour, lecture seule ; 6 photos par séjour. **Jamais essayé sur la vraie installation** : essayé avec les faux carnet et Sillage des tests.
+
+- **`GET /api/annuaire/souvenirs?cle=…`** (session, maître ou hôte, lecture seule) : pour chaque séjour commencé de la personne, tous les mots du livre d'or du séjour (même ceux d'autres signataires) et ses 6 premières photos (`photos_total`, `photos_plus` quand Sillage en a rendu 24) ; résumé `sejours`, `jours`, `mots`, `photos`, `premier`, `dernier`, `prochain` (les séjours test ne comptent pas, mais restent affichés barrés). Réutilise les lectures des Souvenirs (même cache de 10 minutes, `?rafraichir=true` relit tout).
+- **Au plus 4 séjours lus en même temps** ; **coupe-circuit** : si carnet (ou Sillage) est en panne sur tout un lot, il n'est plus appelé pour le reste de la fiche (dernière lecture connue servie, message `carnet_erreur` / `sillage_erreur`). « Je n'ai pas ce séjour » (404) n'est pas une panne.
+- **Écran** (`lib/components/ReprisePersonne.svelte`, remplace la liste des séjours de `Personne.svelte`) : quatre nombres, dates du premier, du dernier et du prochain séjour, puis En cours / À venir (simple ligne) / Passés, une carte par séjour avec les mots (signataires et date) et une bande de 6 vignettes ; « Voir les autres photos » ouvre la fiche du séjour sur l'onglet Souvenirs (`#/sejour/<id>?onglet=souvenirs`, lu par `Fiche.svelte`). Aucun geste de rangement ici.
+- **Tests** : `tests/test_souvenirs_personne.py` (résumé, 6 photos sur 9, 24+, séjour test, nom libre, coupe-circuit, lecture seule) ; écran PC et iPhone dans `test_personnes_et_corriger_le_prochain_journal` (mots, 6 vignettes chargées, pas de bouton « Ranger »).
+
 ## 0.10.0 — 13 décembre 2026 (frise : une semaine à la fois)
 
 Demande de Julien du 13/12/2026 : avec quatre semaines affichées, les derniers jours étaient cachés à droite. **Jamais essayé sur la vraie installation.**

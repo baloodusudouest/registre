@@ -30,7 +30,8 @@
   let invit = $state(null)               // {texte, manque} : invitation prête à partager
   let copie = $state('')
   let occupation = $state({ lits: [[]], aujourdhui: '' })   // lit du séjour, sans lui, pour le calendrier (0.6.0)
-  let onglet = $state('sejour')          // 0.7.0 : 'sejour' | 'souvenirs'
+  // 0.7.0 : 'sejour' | 'souvenirs' ; 0.11.0 : « #/sejour/<id>?onglet=souvenirs » (fiche Personne) ouvre les Souvenirs
+  let onglet = $state(new URLSearchParams(location.hash.split('?')[1] || '').get('onglet') === 'souvenirs' ? 'souvenirs' : 'sejour')
   let action = $state('dates')           // 0.7.1 : 'dates' | 'pas_lieu' (boîte « Corriger » d'un séjour repris)
   let motif = $state('')
   let apercu = $state(null)              // {avant, apres, inchange, conflit} : lu au serveur, rien n'est écrit

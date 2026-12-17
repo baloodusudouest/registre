@@ -1,12 +1,13 @@
 <script>
-  // Fiche d'une personne : ses séjours, son prochain journal (lu chez Gazette, corrigeable à la main), les
+  // Fiche d'une personne : ses séjours avec leurs souvenirs (0.11.0 : ReprisePersonne), son prochain journal (lu chez Gazette, corrigeable à la main), les
   // journaux parus (PDF relayés) et son alimentation (lue chez carnet, sans plaisirs ni note). Chaque source
   // répond seule : une panne n'éteint que son bloc. Lectures gardées 10 minutes ; « Rafraîchir » les relit.
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
-  import { periodeCourte, ETATS, lu } from '$lib/format.js'
+  import { lu } from '$lib/format.js'
+  import ReprisePersonne from '$lib/components/ReprisePersonne.svelte'
 
   let { cle, session } = $props()
 
@@ -71,7 +72,6 @@
   }
 
   const libelleJournal = (p) => (p.journal === 'recidive' ? `La Récidive n° ${p.numero}` : 'La Gazette')
-  const GROUPES = [['en_cours', 'En cours'], ['a_venir', 'À venir'], ['passe', 'Passés']]
 
   onMount(lire)
 </script>
@@ -95,25 +95,7 @@
   {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
 
   <div class="grid gap-4 lg:grid-cols-2">
-    <section class="min-w-0 rounded-2xl border bg-card p-5 lg:col-span-2" aria-labelledby="p-sejours" data-sejours>
-      <h2 id="p-sejours" class="mb-3 font-medium">{f.sejours.length} séjour{f.sejours.length > 1 ? 's' : ''}</h2>
-      {#each GROUPES as [quand, nom]}
-        {@const liste = f.sejours.filter((s) => s.quand === quand)}
-        {#if liste.length}
-          <h3 class="etiquette mt-3 mb-1">{nom}</h3>
-          <ul class="divide-y text-sm">
-            {#each liste as s}
-              <li>
-                <a href={'#/sejour/' + s.id} class="flex flex-wrap items-baseline justify-between gap-x-3 py-2 hover:bg-secondary/40">
-                  <span class={['min-w-0', s.test && 'barre']}>{s.chambre_nom} · {periodeCourte(s.arrivee, s.depart)}</span>
-                  <span class="text-xs text-muted-foreground">{ETATS[s.etat]}{s.test ? ' · test' : ''}{s.repris ? ' · repris' : ''}</span>
-                </a>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      {/each}
-    </section>
+    <ReprisePersonne cle={f.cle} />
 
     {#if f.relie}
       <section class="min-w-0 rounded-2xl border bg-card p-5" aria-labelledby="p-prochain" data-prochain>
