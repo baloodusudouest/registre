@@ -3,6 +3,7 @@
   // Registre, jamais d'adresse de Sillage ni d'Immich ni de jeton dans le navigateur), le lien vers la page
   // Sillage et les journaux du séjour (Gazette, PDF relayé). Chaque source répond seule : une panne n'éteint que
   // son bloc. Lectures gardées 10 minutes ; « Rafraîchir » les relit.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -54,11 +55,13 @@
     {:else}
       {#if livre.erreur}<p class="mb-2 text-sm text-muted-foreground" role="status">{livre.erreur}{livre.mots.length ? ' Dernière lecture connue :' : ''}</p>{/if}
       {#if livre.mots.length}
+        <Repliable titre="Mots du livre d'or" nombre={livre.mots.length}>
         <ul class="flex flex-col gap-3 text-sm">
           {#each livre.mots as m (m.cle)}
             <li><MotLivreOr mot={m} rangement={livre.rangement} maitre={session?.role === 'maitre'} sejourId={id} ontermine={range} /></li>
           {/each}
         </ul>
+        </Repliable>
         {#if !livre.rangement?.possible && livre.rangement?.message}
           <p class="mt-3 text-xs text-muted-foreground" role="status" data-livre-lecture-seule>{livre.rangement.message}</p>
         {/if}
@@ -77,6 +80,7 @@
     {:else if !journaux.invites.length}
       <p class="text-sm text-muted-foreground">Aucun journal pour ce séjour.</p>
     {:else}
+      <Repliable titre="Journaux du séjour" nombre={journaux.invites.length}>
       <ul class="flex flex-col gap-2 text-sm">
         {#each journaux.invites as g, i}
           <li class="flex flex-wrap items-baseline justify-between gap-2">
@@ -89,6 +93,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
   </section>
 

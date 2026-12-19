@@ -2,6 +2,7 @@
   // Fiche d'un séjour : tout au même endroit pour les hôtes (dossier § 2).
   // Blocs : Séjour (dates, état, gestes), Invités, Accès (jetons), Annonces (qui a reçu quoi), Journal.
   // Un seul bouton plein par bloc.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
@@ -382,6 +383,7 @@
           </div>
         </form>
       {:else}
+        <Repliable titre="Invités du séjour" nombre={s.invites.length}>
         <ul class="flex flex-col gap-4">
           {#each s.invites as inv, i}
             <li>
@@ -415,6 +417,7 @@
             </li>
           {/each}
         </ul>
+        </Repliable>
         {#if !fini}
           <Button class="mt-4" variant="outline" onclick={() => ouvrir('invites')}>Modifier les invités</Button>
         {/if}
@@ -428,6 +431,7 @@
         <p class="text-sm text-muted-foreground">
           {fini ? 'Aucun jeton.' : "Le jeton d'accès sera créé par Home Assistant dès qu'il sera relié."}</p>
       {:else}
+        <Repliable titre="Jetons d'accès" nombre={s.jetons.length}>
         <ul class="flex flex-col gap-2 text-sm">
           {#each s.jetons as j}
             <li class="flex items-baseline justify-between gap-2">
@@ -438,6 +442,7 @@
             </li>
           {/each}
         </ul>
+        </Repliable>
       {/if}
       {#if !fini && invit}
         <div class="mt-4 border-t pt-4" data-invitation>
@@ -486,6 +491,7 @@
       {:else if gazette.erreur}
         <p class="text-sm text-muted-foreground">{gazette.erreur}</p>
       {:else}
+        <Repliable titre="Journaux" nombre={gazette.invites.length}>
         <ul class="flex flex-col gap-2 text-sm" data-gazette>
           {#each gazette.invites as g, i}
             <li class="flex flex-wrap items-baseline justify-between gap-2">
@@ -499,6 +505,7 @@
             </li>
           {/each}
         </ul>
+        </Repliable>
       {/if}
       <p class="mt-4 border-t pt-4 text-sm">
         {#if s.sillage?.lien}
@@ -512,7 +519,8 @@
 
     <!-- Annonces -->
     <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-annonces">
-      <h2 id="b-annonces" class="mb-3 font-medium">Prévenus</h2>
+      <h2 id="b-annonces" class="sr-only">Prévenus</h2>
+      <Repliable titre="Prévenus" nombre={s.envois.length}>
       <ul class="flex flex-col gap-2 text-sm">
         {#each s.envois as e}
           <li class="flex items-baseline justify-between gap-2">
@@ -529,11 +537,13 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
 
     <!-- Journal -->
     <section class="rounded-2xl border bg-card p-5 lg:col-span-2" aria-labelledby="b-journal">
       <h2 id="b-journal" class="mb-3 font-medium">Journal</h2>
+      <Repliable titre="Journal du séjour" nombre={s.historique.length}>
       <ol class="flex flex-col gap-1.5 text-sm">
         {#each [...s.historique].reverse() as h}
           <li class="flex flex-wrap gap-x-3">
@@ -543,6 +553,7 @@
           </li>
         {/each}
       </ol>
+      </Repliable>
     </section>
   </div>
   {/if}

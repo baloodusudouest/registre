@@ -2,6 +2,7 @@
   // Réglages : ce qui n'est pas un service. Le maître y trouve les chambres, « Terminer tous les séjours »
   // (remplace le bouton de réinitialisation de Home Assistant) et le journal des écritures ; l'hôte, la version
   // et la déconnexion seulement.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount, onDestroy } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -200,6 +201,7 @@
       {#if !ecritures.length}
         <p class="text-sm text-muted-foreground">Rien d'écrit pour l'instant.</p>
       {:else}
+        <Repliable titre="Écritures" nombre={ecritures.length}>
         <ol class="flex flex-col gap-1 text-sm">
           {#each ecritures as e}
             <li class="flex flex-wrap gap-x-3">
@@ -209,6 +211,7 @@
             </li>
           {/each}
         </ol>
+        </Repliable>
       {/if}
     </section>
   {/if}

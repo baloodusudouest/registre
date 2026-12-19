@@ -4,6 +4,7 @@
   // Frise : une ligne par lit, deux semaines en colonnes (du lundi au dimanche, colonnes élargies pour remplir la
   // largeur) ; les flèches avancent ou reculent d'une semaine (0.10.0) ; les séjours terminés sont grisés, les
   // séjours « test » barrés. Toucher une bande ouvre la fiche.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import Plus from '@lucide/svelte/icons/plus'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
@@ -190,11 +191,13 @@
           <!-- 0.6.2 (audit du 12/12/2026) : l'action sur place, plutôt que « va chercher le bouton plus haut » -->
           <Vide titre="Personne n'est attendu pour l'instant." action={{ libelle: 'Noter un séjour', href: '#/nouveau' }} />
         {:else}
+          <Repliable titre="Séjours en cours et à venir" nombre={donnees.sejours.length}>
           <ul class="divide-y rounded-2xl border bg-card">
             {#each donnees.sejours as s}
               {@render ligneSejour(s)}
             {/each}
           </ul>
+          </Repliable>
         {/if}
       </section>
     {:else}

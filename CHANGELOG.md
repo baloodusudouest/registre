@@ -1,5 +1,13 @@
 # Journal des versions — Registre
 
+## 0.12.0 — 19 décembre 2026 (listes repliables)
+Choix de Julien (19/12/2026) : toute liste vit dans un bloc qu'on peut replier pour moins faire défiler ; ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état (un rechargement repart de l'état de départ). Composant `Repliable` du socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel).
+- **Listes passées dans `Repliable`** : Séjours › Séjours en cours et à venir ; Chambres › Séjours de la chambre (une liste par chambre) ; Fiche du séjour › Invités du séjour, › Jetons d'accès, › Journaux, › Prévenus, › Journal du séjour ; Souvenirs › Mots du livre d'or, › Journaux du séjour ; fiche Personne › Journaux parus, › séjours à venir et séjours passés (reprise) ; Réglages › Écritures.
+- **Laissées telles quelles** : navigation et onglets, grille de tuiles de À traiter, listes principales d'un écran (Séjours passés, résultats de la recherche d'un invité, Personnes, tableau des chambres hors lignes), grille de photos, pastilles d'alimentation (jamais repliées : allergies visibles), listes déjà dans un bloc dédié du guide d'un service, champs de saisie des invités.
+- Les titres de liste qui doublaient l'en-tête du bloc restent dans la page, masqués à l'œil (`sr-only`).
+- Tests : `tests/test_listes_repliables.py` (écran PC et iPhone : six séjours à venir, liste repliée au départ, s'ouvre au clic, se referme, rechargement : repliée de nouveau ; ouvertes jusqu'à 5) ; `test_deux_invites_sur_une_page` ouvre la liste avant de la lire.
+- **Jamais essayé sur la vraie installation** : l'affichage sur PC et iPhone réels.
+
 ## 0.11.0 — 17 décembre 2026 (fiche Personne : séjours, livre d'or et photos de tous ses séjours)
 
 Demande de Julien du 17/12/2026 : en ouvrant une personne, retrouver tous ses séjours avec leur livre d'or et leurs photos. Choix : une carte par séjour ; résumé (nombres, premier et dernier séjour) ; tous les mots du séjour, lecture seule ; 6 photos par séjour. **Jamais essayé sur la vraie installation** : essayé avec les faux carnet et Sillage des tests.

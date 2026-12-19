@@ -4,6 +4,7 @@
   // tous les mots du livre d'or du séjour (lecture seule : ranger un mot se fait depuis le séjour) et ses 6 premières
   // photos (vignettes relayées par Registre, jamais d'adresse de Sillage ni d'Immich). Une source en panne n'éteint
   // que son bloc ; lectures gardées 10 minutes, « Rafraîchir » relit tout.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -67,8 +68,9 @@
     {#each GROUPES as [quand, nom]}
       {@const liste = r.sejours.filter((s) => s.quand === quand)}
       {#if liste.length}
-        <h3 class="etiquette mt-4 mb-2">{nom}</h3>
+        <h3 class="sr-only">{nom}</h3>
         {#if quand === 'a_venir'}
+          <Repliable titre={nom} nombre={liste.length}>
           <ul class="divide-y text-sm">
             {#each liste as s (s.id)}
               <li>
@@ -79,7 +81,9 @@
               </li>
             {/each}
           </ul>
+          </Repliable>
         {:else}
+          <Repliable titre={nom} nombre={liste.length}>
           <ul class="flex flex-col gap-3">
             {#each liste as s (s.id)}
               <li class="min-w-0 rounded-xl border bg-background/40 p-4" data-carte-sejour={s.id}>
@@ -131,6 +135,7 @@
               </li>
             {/each}
           </ul>
+          </Repliable>
         {/if}
       {/if}
     {/each}

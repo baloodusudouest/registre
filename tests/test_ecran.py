@@ -270,6 +270,8 @@ def test_deux_invites_sur_une_page(navigateur, adresse):
         page.get_by_role("button", name="Créer les séjours").click()
         page.get_by_role("heading", name="Zoé Lemaire").wait_for()
         page.goto(adresse + "/#/sejours")
+        page.locator("details[data-repliable]").first.wait_for()
+        page.evaluate("document.querySelectorAll('details[data-repliable]').forEach((d) => { d.open = true })")   # 0.12.0 : liste de plus de 5 repliée au départ
         page.get_by_role("link", name="Paul Lemaire").first.wait_for()
     finally:
         ctx.close()

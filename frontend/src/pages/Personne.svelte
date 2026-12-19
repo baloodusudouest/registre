@@ -2,6 +2,7 @@
   // Fiche d'une personne : ses séjours avec leurs souvenirs (0.11.0 : ReprisePersonne), son prochain journal (lu chez Gazette, corrigeable à la main), les
   // journaux parus (PDF relayés) et son alimentation (lue chez carnet, sans plaisirs ni note). Chaque source
   // répond seule : une panne n'éteint que son bloc. Lectures gardées 10 minutes ; « Rafraîchir » les relit.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
@@ -141,6 +142,7 @@
         {:else if !journaux.journaux.length}
           <p class="text-sm text-muted-foreground">Aucun journal paru.</p>
         {:else}
+          <Repliable titre="Journaux parus" nombre={journaux.journaux.length}>
           <ul class="flex flex-col gap-2 text-sm">
             {#each journaux.journaux as j (j.cle)}
               <li class="flex flex-wrap items-baseline justify-between gap-2">
@@ -150,6 +152,7 @@
               </li>
             {/each}
           </ul>
+          </Repliable>
         {/if}
       </section>
 

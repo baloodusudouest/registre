@@ -3,6 +3,7 @@
   // nombre de jours), puis un lit par colonne (invité, état). Les lits occupés aux mêmes dates sont réunis sur la
   // même ligne ; un lit seul laisse l'autre case vide. Deux onglets : À venir / en cours, Passés. Un clic sur
   // une case ouvre la fiche du séjour. Les séjours « test » sont barrés.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -63,6 +64,7 @@
         {#if !ch.lignes.length}
           <p class="text-sm text-muted-foreground">{onglet === 'venir' ? 'Aucun séjour à venir.' : 'Aucun séjour passé.'}</p>
         {:else}
+          <Repliable titre="Séjours de la chambre" nombre={ch.lignes.length}>
           <div class="text-sm" role="table" aria-label={`Séjours de ${ch.nom}`}>
             <div role="row" class="grid gap-2 pb-1 text-xs text-muted-foreground"
               style={`grid-template-columns: 6.2rem repeat(${ch.lits}, minmax(0, 1fr))`}>
@@ -90,6 +92,7 @@
               </div>
             {/each}
           </div>
+          </Repliable>
           {#if ch.total > ch.lignes.length}
             <Button class="mt-3" variant="outline" size="sm" onclick={plus}>Afficher plus ({ch.total - ch.lignes.length})</Button>
           {/if}
