@@ -4,15 +4,16 @@
   // Frise : une ligne par lit, deux semaines en colonnes (du lundi au dimanche, colonnes élargies pour remplir la
   // largeur) ; les flèches avancent ou reculent d'une semaine (0.10.0) ; les séjours terminés sont grisés, les
   // séjours « test » barrés. Toucher une bande ouvre la fiche.
-  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import Plus from '@lucide/svelte/icons/plus'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import Repliable from '$lib/components/Repliable.svelte'
   import Vide from '$lib/components/Vide.svelte'
-  import { ajouter, ecart, lundi, nomJour, numero, mois, periode, periodeCourte, ETATS, noms } from '$lib/format.js'
+  import Attente from '$lib/components/Attente.svelte'
+  import { ajouter, ecart, lundi, nomJour, numero, mois, periode, ETATS, noms } from '$lib/format.js'
 
   const JOURS = 14     // deux semaines affichées
   const SEMAINE = 7    // pas des flèches
@@ -103,21 +104,21 @@
 </header>
 
 {#if erreur}
-  <p class="text-sm text-destructive" role="alert">{erreur}</p>
+  <p class="text-secondaire text-destructive" role="alert">{erreur}</p>
 {:else if !donnees}
-  <p class="text-sm text-muted-foreground">Lecture du registre…</p>
+  <Attente forme="liste" nombre={4} libelle="Lecture du registre…" />
 {:else if !donnees.chambres.length}
-  <p class="max-w-prose text-sm text-muted-foreground">
+  <p class="max-w-prose text-secondaire text-muted-foreground">
     Aucune chambre n'est déclarée. {donnees.erreur} Pose le fichier <code>chambres.json</code> dans le dossier de données,
-    puis recharge-le depuis Réglages.
+    puis relis-le depuis Réglages.
   </p>
 {:else}
   <input type="search" bind:value={q} oninput={chercher} aria-label="Chercher un invité" placeholder="Chercher un invité…"
-    class="mb-5 h-10 w-full max-w-md rounded-lg border border-input bg-transparent px-3 text-base" />
+    class="mb-5 h-10 w-full max-w-md rounded-lg border border-input bg-transparent px-3 text-courant" />
 
   {#if trouves}
     <section aria-label="Séjours de l'invité" class="max-w-2xl" data-recherche>
-      <p class="mb-3 text-sm text-muted-foreground">{trouves.total} séjour{trouves.total > 1 ? 's' : ''} pour « {q.trim()} »</p>
+      <p class="mb-3 text-secondaire text-muted-foreground">{trouves.total} séjour{trouves.total > 1 ? 's' : ''} pour « {q.trim()} »</p>
       {#if !trouves.sejours.length}
         <Vide titre="Aucun invité de ce nom." ton="calme" />
       {:else}
@@ -131,8 +132,7 @@
   {:else}
     <div role="tablist" aria-label="Période" class="mb-5 flex gap-2">
       {#each [['venir', 'En cours et à venir'], ['passes', 'Passés']] as [cle, nom]}
-        <button role="tab" aria-selected={onglet === cle} onclick={() => choisir(cle)}
-          class="h-10 rounded-full border px-4 text-sm font-medium aria-selected:bg-foreground aria-selected:text-background">{nom}</button>
+        <Button role="tab" aria-selected={onglet === cle} variant={onglet === cle ? 'default' : 'outline'} onclick={() => choisir(cle)}>{nom}</Button>
       {/each}
     </div>
 
@@ -146,22 +146,22 @@
       </div>
       {#if frise}
         <section aria-label="Frise des séjours" class="-mx-4 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0" data-frise>
-          <div class="frise w-full text-sm" style={`--n:${JOURS}`}>
+          <div class="frise w-full text-secondaire" style={`--n:${JOURS}`}>
             <div></div>
             {#each jours as j, i}
-              <div class={['flex flex-col items-center pb-2 text-xs tabular-nums text-muted-foreground', j === auj && 'aujourdhui rounded-t-lg text-foreground']}>
+              <div class={['flex flex-col items-center pb-2 text-petit tabular-nums text-muted-foreground', j === auj && 'aujourdhui rounded-t-lg text-foreground']}>
                 <span class="h-4 leading-4">{numero(j) === 1 || i === 0 ? mois(j) : ''}</span>
                 <span>{nomJour(j)}</span>
-                <span class={['text-sm', j === auj ? 'font-semibold text-primary' : 'text-foreground/80']}>{numero(j)}</span>
+                <span class={['text-secondaire', j === auj ? 'font-semibold text-app-texte' : 'text-foreground/80']}>{numero(j)}</span>
               </div>
             {/each}
 
             {#each frise.chambres as ch}
-              <div class="sticky left-0 mt-3 w-max pb-1 text-[0.8rem] font-medium" style="grid-column: 1 / -1">
+              <div class="sticky left-0 mt-3 w-max pb-1 text-petit font-medium" style="grid-column: 1 / -1">
                 {ch.nom}
               </div>
               {#each lignes(ch) as l}
-                <div class="sticky left-0 z-10 flex h-11 items-center bg-background pr-2 text-xs text-muted-foreground">
+                <div class="sticky left-0 z-10 flex h-11 items-center bg-background pr-2 text-petit text-muted-foreground">
                   Lit {l.lit}
                 </div>
                 <div class="relative grid h-11" style={`grid-column: 2 / -1; grid-template-columns: repeat(${JOURS}, minmax(0, 1fr))`}>
@@ -173,7 +173,7 @@
                       href={'#/sejour/' + s.id}
                       data-etat={s.etat}
                       data-test={s.test ? 'oui' : undefined}
-                      class="bande absolute inset-y-1.5 flex items-center overflow-hidden rounded-md px-2 text-[0.8rem] font-medium text-ellipsis whitespace-nowrap text-foreground hover:brightness-125"
+                      class="bande absolute inset-y-1.5 flex items-center overflow-hidden rounded-md px-2 text-petit font-medium text-ellipsis whitespace-nowrap text-foreground hover:brightness-125"
                       style={`left: calc(${ecart(debut, s.arrivee < debut ? debut : s.arrivee)} * 100% / ${JOURS} + 2px); width: calc(${ecart(s.arrivee < debut ? debut : s.arrivee, s.depart > fin ? fin : s.depart) + 1} * 100% / ${JOURS} - 4px)`}
                       title={`${noms(s)} : ${periode(s.arrivee, s.depart)}${s.test ? ' (test)' : ''}`}
                     ><span class={['truncate', s.test && 'barre']}>{noms(s)}</span></a>
@@ -186,42 +186,43 @@
       {/if}
 
       <section aria-label="Séjours à venir" class="mt-10 max-w-2xl">
-        <h2 class="mb-3 text-base font-medium">En cours et à venir</h2>
+
         {#if !donnees.sejours.length}
           <!-- 0.6.2 (audit du 12/12/2026) : l'action sur place, plutôt que « va chercher le bouton plus haut » -->
           <Vide titre="Personne n'est attendu pour l'instant." action={{ libelle: 'Noter un séjour', href: '#/nouveau' }} />
         {:else}
-          <Repliable titre="Séjours en cours et à venir" nombre={donnees.sejours.length}>
-          <ul class="divide-y rounded-2xl border bg-card">
-            {#each donnees.sejours as s}
-              {@render ligneSejour(s)}
-            {/each}
-          </ul>
+          <!-- Le titre du bloc est celui de la liste (aucun titre répété) ; la flèche n'apparaît qu'au-delà de 5 séjours -->
+          <Repliable titre="En cours et à venir" nombre={donnees.sejours.length}>
+            <ul class="divide-y">
+              {#each donnees.sejours as s}
+                {@render ligneSejour(s)}
+              {/each}
+            </ul>
           </Repliable>
         {/if}
       </section>
     {:else}
       <section aria-label="Séjours passés" class="max-w-2xl" data-passes>
         <div class="mb-4 flex flex-wrap gap-3">
-          <label class="flex flex-col gap-1 text-xs text-muted-foreground">Chambre
-            <select bind:value={chambre} onchange={lirePasses} class="h-10 rounded-lg border border-input bg-transparent px-3 text-sm text-foreground">
+          <label class="flex flex-col gap-1 text-petit text-muted-foreground">Chambre
+            <select bind:value={chambre} onchange={lirePasses} class="h-10 rounded-lg border border-input bg-transparent px-3 text-secondaire text-foreground">
               <option value="">Toutes</option>
               {#each donnees.chambres as c}<option value={c.cle}>{c.nom}</option>{/each}
             </select>
           </label>
-          <label class="flex flex-col gap-1 text-xs text-muted-foreground">Année
-            <select bind:value={annee} onchange={lirePasses} class="h-10 rounded-lg border border-input bg-transparent px-3 text-sm text-foreground">
+          <label class="flex flex-col gap-1 text-petit text-muted-foreground">Année
+            <select bind:value={annee} onchange={lirePasses} class="h-10 rounded-lg border border-input bg-transparent px-3 text-secondaire text-foreground">
               <option value="">Toutes</option>
               {#each passes?.annees ?? [] as a}<option value={String(a)}>{a}</option>{/each}
             </select>
           </label>
         </div>
         {#if !passes}
-          <p class="text-sm text-muted-foreground">Lecture des séjours passés…</p>
+          <Attente forme="liste" nombre={3} libelle="Lecture des séjours passés…" />
         {:else if !passes.sejours.length}
           <Vide titre="Aucun séjour passé ici." ton="calme" />
         {:else}
-          <p class="mb-2 text-xs text-muted-foreground">{passes.total} séjour{passes.total > 1 ? 's' : ''}{passes.total > passes.sejours.length ? `, les ${passes.sejours.length} plus récents affichés` : ''}</p>
+          <p class="mb-2 text-petit text-muted-foreground">{passes.total} séjour{passes.total > 1 ? 's' : ''}{passes.total > passes.sejours.length ? `, les ${passes.sejours.length} plus récents affichés` : ''}</p>
           <ul class="divide-y rounded-2xl border bg-card">
             {#each passes.sejours as s}
               {@render ligneSejour(s)}
@@ -238,9 +239,9 @@
     <a href={'#/sejour/' + s.id} class="flex items-baseline justify-between gap-3 px-4 py-3 hover:bg-secondary/60">
       <span class="min-w-0">
         <span class={['block truncate font-medium', s.test && 'barre']}>{noms(s)}</span>
-        <span class="block text-xs text-muted-foreground">{s.chambre_nom}, lit {s.lit}, {periodeCourte(s.arrivee, s.depart)}</span>
+        <span class="block text-petit text-muted-foreground">{s.chambre_nom}, lit {s.lit}, {periode(s.arrivee, s.depart)}</span>
       </span>
-      <span class={['shrink-0 text-right text-xs', s.etat === 'en_cours' ? 'text-primary' : 'text-muted-foreground']}>
+      <span class={['shrink-0 text-right text-petit', s.etat === 'en_cours' ? 'text-app-texte' : 'text-muted-foreground']}>
         {ETATS[s.etat]}{s.test ? ' · test' : ''}
       </span>
     </a>

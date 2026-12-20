@@ -24,12 +24,12 @@ def test_reprise_des_souvenirs_par_sejour_et_resume(maitre, peuple):
     # tous les mots du séjour (même ceux d'un autre signataire), 6 photos sur 9, page Sillage annoncée
     assert [m["message"] for m in a1["mots"]] == ["Merci !", "Super séjour"]
     assert len(a1["photos"]) == 6 and a1["photos_total"] == 9 and a1["photos_plus"] is False and a1["page"] is True
-    assert a1["photos"][0]["miniature"] == "/api/photos/a0" and a1["jours"] == 5
+    assert a1["photos"][0]["miniature"] == "/api/photos/a0" and a1["nuits"] == 4
     assert par_id[ids["alice2"]]["photos_plus"] is True                     # 24 lues : peut-être davantage
     # le séjour à venir n'est pas lu (pas de souvenirs), mais il est listé
     futur = par_id[ids["futur"]]
     assert futur["quand"] == "a_venir" and futur["mots"] == [] and futur["photos"] == []
-    assert r["resume"] == {"sejours": 3, "jours": 5 + 3 + 3, "mots": 3, "photos": 33, "photos_plus": True,
+    assert r["resume"] == {"sejours": 3, "nuits": 4 + 2 + 2, "mots": 3, "photos": 33, "photos_plus": True,
                            "premier": "2025-05-01", "dernier": "2026-08-10", "prochain": "2027-03-12"}
     # aucune adresse de Sillage ni d'Immich dans la réponse
     assert "registre/photos" not in str(r) and "invite/bleue" not in str(r)

@@ -7,7 +7,9 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
-  import { lu } from '$lib/format.js'
+  import Attente from '$lib/components/Attente.svelte'
+  import Champ from '$lib/components/Champ.svelte'
+  import { dateCourte, ilYAOuDate } from '$lib/dates.ts'
   import ReprisePersonne from '$lib/components/ReprisePersonne.svelte'
 
   let { cle, session } = $props()
@@ -77,23 +79,23 @@
   onMount(lire)
 </script>
 
-<a href="#/personnes" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+<a href="#/personnes" class="mb-4 inline-flex items-center gap-1.5 text-secondaire text-muted-foreground hover:text-foreground">
   <ArrowLeft class="size-4" aria-hidden="true" /> Personnes
 </a>
 
 {#if erreur}
-  <p class="text-sm text-destructive" role="alert">{erreur}</p>
+  <p class="text-secondaire text-destructive" role="alert">{erreur}</p>
 {:else if !f}
-  <p class="text-sm text-muted-foreground">Lecture de la fiche…</p>
+  <Attente forme="liste" nombre={3} libelle="Lecture de la fiche…" />
 {:else}
   <header class="mb-6">
     <h1 class="titre break-words">{f.nom}</h1>
     <p class="mt-2 text-muted-foreground">
       {f.relie ? 'Personne de carnet.' : 'Nom libre : pas de fiche carnet (ni journal, ni alimentation).'}
-      {#if f.relie}<button class="ml-2 text-sm text-primary underline-offset-4 hover:underline" onclick={() => lireSources(true)}>Rafraîchir</button>{/if}
+      {#if f.relie}<Button variant="link" onclick={() => lireSources(true)}>Rafraîchir</Button>{/if}
     </p>
   </header>
-  {#if message}<p class="mb-4 text-sm" role="status">{message}</p>{/if}
+  {#if message}<p class="mb-4 text-secondaire" role="status">{message}</p>{/if}
 
   <div class="grid gap-4 lg:grid-cols-2">
     <ReprisePersonne cle={f.cle} />
@@ -102,17 +104,17 @@
       <section class="min-w-0 rounded-2xl border bg-card p-5" aria-labelledby="p-prochain" data-prochain>
         <h2 id="p-prochain" class="mb-3 font-medium">Prochain journal</h2>
         {#if !prochain}
-          <p class="text-sm text-muted-foreground">Lecture chez Gazette…</p>
+          <p class="text-secondaire text-muted-foreground">Lecture chez Gazette…</p>
         {:else if prochain.erreur && !prochain.prochain}
-          <p class="text-sm text-muted-foreground" role="status">{prochain.erreur}</p>
+          <p class="text-secondaire text-muted-foreground" role="status">{prochain.erreur}</p>
         {:else}
-          <p class="text-lg">{libelleJournal(prochain.prochain)}</p>
-          {#if prochain.prochain.force}<p class="text-xs text-muted-foreground">Numéro choisi à la main, gardé jusqu'à la parution.</p>{/if}
-          {#if prochain.erreur}<p class="text-xs text-muted-foreground">Gazette ne répond pas : dernière lecture ({lu(prochain.lu_le)}).</p>{/if}
+          <p class="text-intertitre">{libelleJournal(prochain.prochain)}</p>
+          {#if prochain.prochain.force}<p class="text-petit text-muted-foreground">Numéro choisi à la main, gardé jusqu'à la parution.</p>{/if}
+          {#if prochain.erreur}<p class="text-petit text-muted-foreground">Gazette ne répond pas : dernière lecture {ilYAOuDate(prochain.lu_le)}.</p>{/if}
           {#if mode === 'corriger'}
-            <form class="mt-4 flex flex-col gap-3 text-sm" onsubmit={enregistrer}>
+            <form class="mt-4 flex flex-col gap-3 text-secondaire" onsubmit={enregistrer}>
               <fieldset class="flex flex-col gap-2">
-                <legend class="mb-1 text-xs text-muted-foreground">Prochain journal</legend>
+                <legend class="mb-1 text-petit text-muted-foreground">Prochain journal</legend>
                 <label class="flex items-center gap-2"><input type="radio" bind:group={choix} value="gazette" /> La Gazette</label>
                 <label class="flex flex-wrap items-center gap-2"><input type="radio" bind:group={choix} value="recidive" /> La Récidive n°
                   <input type="number" min="2" max="99" bind:value={numero} aria-label="Numéro de la Récidive" disabled={choix !== 'recidive'}
@@ -128,27 +130,26 @@
             </form>
           {:else}
             <Button class="mt-4" variant="outline" disabled={session.lecture_seule || !!prochain.erreur} onclick={ouvrirCorriger}>Corriger</Button>
-            {#if session.lecture_seule}<p class="mt-2 text-xs text-muted-foreground">Mode lecture seule : le numéro ne se corrige pas.</p>{/if}
+            {#if session.lecture_seule}<p class="mt-2 text-petit text-muted-foreground">Mode lecture seule : le numéro ne se corrige pas.</p>{/if}
           {/if}
         {/if}
       </section>
 
-      <section class="min-w-0 rounded-2xl border bg-card p-5" aria-labelledby="p-journaux" data-journaux>
-        <h2 id="p-journaux" class="mb-3 font-medium">Journaux parus</h2>
+      <section class="min-w-0" aria-label="Journaux parus" data-journaux>
         {#if !journaux}
-          <p class="text-sm text-muted-foreground">Lecture chez Gazette…</p>
+          <div class="rounded-2xl border bg-card p-5"><h2 class="mb-3 font-medium">Journaux parus</h2><p class="text-secondaire text-muted-foreground">Lecture chez Gazette…</p></div>
         {:else if journaux.erreur && !journaux.journaux?.length}
-          <p class="text-sm text-muted-foreground" role="status">{journaux.erreur}</p>
+          <div class="rounded-2xl border bg-card p-5"><h2 class="mb-3 font-medium">Journaux parus</h2><p class="text-secondaire text-muted-foreground" role="status">{journaux.erreur}</p></div>
         {:else if !journaux.journaux.length}
-          <p class="text-sm text-muted-foreground">Aucun journal paru.</p>
+          <div class="rounded-2xl border bg-card p-5"><h2 class="mb-3 font-medium">Journaux parus</h2><p class="text-secondaire text-muted-foreground">Aucun journal paru.</p></div>
         {:else}
           <Repliable titre="Journaux parus" nombre={journaux.journaux.length}>
-          <ul class="flex flex-col gap-2 text-sm">
+          <ul class="flex flex-col gap-2 text-secondaire">
             {#each journaux.journaux as j (j.cle)}
               <li class="flex flex-wrap items-baseline justify-between gap-2">
                 <span>{j.journal === 'recidive' ? `La Récidive n° ${j.numero}` : 'La Gazette'}
-                  <span class="text-xs text-muted-foreground">{j.approuve_le ? ' · ' + j.approuve_le.slice(0, 10) : ''}</span></span>
-                {#if j.pdf}<a class="text-primary underline-offset-4 hover:underline" target="_blank" rel="noreferrer" href={j.pdf}>Ouvrir le PDF</a>{/if}
+                  <span class="text-petit text-muted-foreground">{j.approuve_le ? ' · ' + dateCourte(j.approuve_le) : ''}</span></span>
+                {#if j.pdf}<a class="text-app-texte underline-offset-4 hover:underline" target="_blank" rel="noreferrer" href={j.pdf}>Ouvrir le PDF</a>{/if}
               </li>
             {/each}
           </ul>
@@ -159,28 +160,28 @@
       <section class="min-w-0 rounded-2xl border bg-card p-5 lg:col-span-2" aria-labelledby="p-alim" data-alimentation>
         <h2 id="p-alim" class="mb-3 font-medium">Alimentation</h2>
         {#if !aliments}
-          <p class="text-sm text-muted-foreground">Lecture chez carnet…</p>
+          <p class="text-secondaire text-muted-foreground">Lecture chez carnet…</p>
         {:else if !aliments.aliments}
-          <p class="text-sm text-muted-foreground" role="status">{aliments.erreur || 'carnet ne répond pas.'}</p>
+          <p class="text-secondaire text-muted-foreground" role="status">{aliments.erreur || 'carnet ne répond pas.'}</p>
         {:else}
           {#if aliments.aliments.statut === 'inconnu'}
-            <p class="mb-2 text-xs font-medium text-destructive">Allergies jamais vérifiées : à demander.</p>
+            <p class="mb-2 text-petit font-medium text-destructive">Allergies jamais vérifiées : à demander.</p>
           {/if}
           {#each [['allergies', 'Allergies', true], ['intolerances', 'Intolérances', true], ['non_aimes', "N'aime pas", false]] as [k, nom, sante]}
             {#if aliments.aliments[k].length}
-              <div class="mb-2 flex flex-wrap items-center gap-1.5 text-sm">
-                <span class="w-full text-xs text-muted-foreground sm:w-36">{nom}</span>
+              <div class="mb-2 flex flex-wrap items-center gap-1.5 text-secondaire">
+                <span class="w-full text-petit text-muted-foreground sm:w-36">{nom}</span>
                 {#each aliments.aliments[k] as x}
-                  <span class={['rounded-full border px-2.5 py-0.5 text-xs', sante && 'border-destructive/60 bg-destructive/15 text-destructive']}>{x}</span>
+                  <span class={['rounded-full border px-2.5 py-0.5 text-petit', sante && 'border-destructive/60 bg-destructive/15 text-destructive']}>{x}</span>
                 {/each}
               </div>
             {/if}
           {/each}
           {#if !aliments.aliments.allergies.length && !aliments.aliments.intolerances.length && !aliments.aliments.non_aimes.length && aliments.aliments.statut !== 'inconnu'}
-            <p class="text-sm text-muted-foreground">Rien de noté.</p>
+            <p class="text-secondaire text-muted-foreground">Rien de noté.</p>
           {/if}
-          {#if !aliments.a_jour}<p class="text-xs text-muted-foreground">carnet ne répond pas : dernière lecture connue.</p>{/if}
-          <p class="mt-2 text-xs text-muted-foreground">Lecture seule : les modifications se font dans la fiche d'un séjour en cours ou dans carnet.</p>
+          {#if !aliments.a_jour}<p class="text-petit text-muted-foreground">carnet ne répond pas : dernière lecture connue.</p>{/if}
+          <p class="mt-2 text-petit text-muted-foreground">Lecture seule : les modifications se font dans la fiche d'un séjour en cours ou dans carnet.</p>
         {/if}
       </section>
     {/if}

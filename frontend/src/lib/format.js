@@ -1,4 +1,6 @@
-// Dates à la française pour l'affichage. Les dates de l'API sont « AAAA-MM-JJ » (jour seul, départ inclus).
+import { dateCourte, nuits, libelleNuits } from './dates.ts'
+
+// Dates à la française pour l'affichage (les formats d'écran viennent de dates.ts, commun aux applis). Les dates de l'API sont « AAAA-MM-JJ » (jour seul, départ inclus).
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 
@@ -22,10 +24,6 @@ export function lundi(isoJour) {
 export function ecart(a, b) {
   return Math.round((jour(b) - jour(a)) / 86400000)
 }
-export function court(isoJour) {
-  const d = jour(isoJour)
-  return `${JOURS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS[d.getUTCMonth()]}`
-}
 export function nomJour(isoJour) {
   return JOURS[jour(isoJour).getUTCDay()].slice(0, 2)
 }
@@ -35,29 +33,18 @@ export function numero(isoJour) {
 export function mois(isoJour) {
   return MOIS[jour(isoJour).getUTCMonth()]
 }
+// Durée d'un séjour en NUITS (le départ est le dernier jour, inclus : du 10 au 11, c'est 1 nuit). Une arrivée et un départ le
+// même jour : « dans la journée ». Jamais « 2 j » : l'ancien affichage comptait les jours et non les nuits.
+export function duree(a, d) {
+  const n = nuits(a, d)
+  return n === 0 ? 'dans la journée' : libelleNuits(n)
+}
+// « 10 déc. 2026 → 11 déc. 2026 · 1 nuit » : le même format partout (format.md § 11), jamais « 10/12/26 » ni « 2026-12-10 »
 export function periode(a, d) {
-  const nuits = ecart(a, d) + 1
-  return `${court(a)} → ${court(d)} (${nuits} jour${nuits > 1 ? 's' : ''})`
-}
-export function quand(horodatage) {
-  if (!horodatage) return ''
-  const d = new Date(horodatage)
-  return d.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-}
-// « 12/08 » et « 12/08 → 15/08 · 4 j » : tableaux et listes étroites (iPhone)
-export function bref(isoJour) {
-  const [a, m, j] = isoJour.split('-')
-  return `${j}/${m}/${a.slice(2)}`
-}
-export function periodeCourte(a, d) {
-  return `${bref(a)} → ${bref(d)} · ${ecart(a, d) + 1} j`
+  return `${dateCourte(a)} → ${dateCourte(d)} · ${duree(a, d)}`
 }
 export function annee(isoJour) {
   return Number(isoJour.slice(0, 4))
-}
-export function lu(horodatage) {
-  if (!horodatage) return ''
-  return new Date(horodatage).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 }
 export const ETATS = { reserve: 'Réservé', en_cours: 'En cours', termine: 'Terminé', annule: 'Annulé' }
 export const QUOI = {
@@ -67,3 +54,5 @@ export const QUOI = {
   invite_rattache: 'Invité relié à carnet', dates_corrigees: 'Dates corrigées', n_a_pas_eu_lieu: "N'a pas eu lieu",
 }
 export const noms = (s) => s.invites.map((i) => i.nom).join(' & ')
+// Le nom d'un jeton d'accès se termine par le repère court du séjour (« … déc. 7PZKER ») : un identifiant brut, jamais montré
+export const sansRepere = (nom) => String(nom || '').replace(/\s+[0-9A-Z]{6}$/, '')

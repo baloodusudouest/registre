@@ -1,5 +1,5 @@
 <script>
-  // Vide (socle 0.13.0, recopié dans Registre 0.6.2) : ce qu'une liste montre quand elle n'a rien. Une phrase qui dit pourquoi, une précision
+  // Vide (socle 0.13.0) : ce qu'une liste montre quand elle n'a rien. Une phrase qui dit pourquoi, une précision
   // facultative, et au plus UNE action sur place (bouton plein, ou lien) : jamais « va chercher le bouton plus haut ».
   // « Rien à traiter » est une bonne nouvelle : pas d'action, seulement la phrase (et `ton="calme"`).
   // action : { libelle, onclick } ou { libelle, href }.
@@ -17,13 +17,13 @@
   )}
 >
   {@render children?.()}
-  <p class="max-w-prose text-base">{titre}</p>
-  {#if texte}<p class="max-w-prose text-sm text-muted-foreground">{texte}</p>{/if}
+  <p class="max-w-prose text-courant">{titre}</p>
+  {#if texte}<p class="max-w-prose text-secondaire text-muted-foreground">{texte}</p>{/if}
   {#if action}
     {#if action.href}
-      <Button href={action.href} size="lg" class="h-11 px-4">{action.libelle}</Button>
+      <Button href={action.href} size="lg">{action.libelle}</Button>
     {:else}
-      <Button onclick={action.onclick} size="lg" class="h-11 px-4">{action.libelle}</Button>
+      <Button onclick={action.onclick} size="lg">{action.libelle}</Button>
     {/if}
   {/if}
 </div>

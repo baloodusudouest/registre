@@ -8,6 +8,8 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { libreSur } from '$lib/occupation.js'
   import { periode } from '$lib/format.js'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import { dateCourte } from '$lib/dates.ts'
 
   let {
     arrivee = $bindable(''),
@@ -25,7 +27,7 @@
   let survol = $state('')
   let vue = $state('')                 // premier jour du premier mois affiché
 
-  const champ = 'flex h-10 w-full items-center rounded-lg border border-input bg-transparent px-3 text-left text-base tabular-nums'
+  const champ = 'w-full justify-start tabular-nums'
   const JOURS = ['lu', 'ma', 'me', 'je', 've', 'sa', 'di']
 
   const debutMois = (j) => j.slice(0, 8) + '01'
@@ -37,7 +39,7 @@
   const date = (j) => { const [a, m, d] = j.split('-').map(Number); return new Date(Date.UTC(a, m - 1, d)) }
   const titre = (j) => date(j).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const long = (j) => date(j).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-  const affiche = (j) => j ? date(j).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }) : 'Choisir'
+  const affiche = (j) => (j ? dateCourte(j) : 'Choisir')
 
   /** Semaines (lundi d'abord) du mois commençant à `premier` ; '' pour les cases hors du mois. */
   function semaines(premier) {
@@ -95,23 +97,23 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="flex flex-col gap-2 @container" onkeydown={touche}>
   <div class="grid gap-3 sm:grid-cols-2">
-    <div class="flex flex-col gap-1 text-sm">
+    <div class="flex flex-col gap-1 text-secondaire">
       <label for={`${id}-arrivee`}>{libelleArrivee}</label>
-      <button id={`${id}-arrivee`} type="button" class={champ} class:opacity-60={arriveeFixe}
+      <Button id={`${id}-arrivee`} variant="outline" class={champ} disabled={arriveeFixe}
         aria-expanded={ouvert && phase === 'arrivee'} data-valeur={arrivee} onclick={() => ouvrir('arrivee')}>
-        {affiche(arrivee)}</button>
+        {affiche(arrivee)}</Button>
     </div>
-    <div class="flex flex-col gap-1 text-sm">
+    <div class="flex flex-col gap-1 text-secondaire">
       <label for={`${id}-depart`}>{libelleDepart}</label>
-      <button id={`${id}-depart`} type="button" class={champ}
+      <Button id={`${id}-depart`} variant="outline" class={champ}
         aria-expanded={ouvert && phase === 'depart'} data-valeur={depart} onclick={() => ouvrir('depart')}>
-        {affiche(depart)}</button>
+        {affiche(depart)}</Button>
     </div>
   </div>
 
   {#if ouvert}
     <div class="rounded-xl border bg-background/40 p-3" data-calendrier={id}>
-      <p class="mb-2 text-sm" aria-live="polite">
+      <p class="mb-2 text-secondaire" aria-live="polite">
         {#if phase === 'arrivee'}Clique le jour d'arrivée.
         {:else}Clique le dernier jour{arrivee ? ` (arrivée ${affiche(arrivee)})` : ''}.{/if}
       </p>
@@ -121,17 +123,17 @@
           <div class={n === 1 ? 'hidden @[34rem]:block' : ''} data-mois={premier.slice(0, 7)}>
             <div class="mb-2 flex h-8 items-center justify-between">
               {#if n === 0}
-                <button type="button" class="grid size-8 place-items-center rounded-md hover:bg-muted disabled:opacity-30"
+                <Button variant="ghost" size="icon-sm" class="border-transparent"
                   aria-label="Mois précédent" disabled={avantMin} onclick={() => (vue = moisPlus(vue, -1))}>
-                  <ChevronLeft class="size-4" aria-hidden="true" /></button>
+                  <ChevronLeft class="size-4" aria-hidden="true" /></Button>
               {:else}<span class="size-8"></span>{/if}
-              <span class="text-sm font-medium first-letter:uppercase">{titre(premier)}</span>
-              <button type="button" class={`grid size-8 place-items-center rounded-md hover:bg-muted ${n === 0 ? '@[34rem]:invisible' : ''}`}
+              <span class="text-secondaire font-medium first-letter:uppercase">{titre(premier)}</span>
+              <Button variant="ghost" size="icon-sm" class={`border-transparent ${n === 0 ? '@[34rem]:invisible' : ''}`}
                 aria-label="Mois suivant" onclick={() => (vue = moisPlus(vue, 1))}>
-                <ChevronRight class="size-4" aria-hidden="true" /></button>
+                <ChevronRight class="size-4" aria-hidden="true" /></Button>
             </div>
             <table class="border-collapse" role="grid">
-              <thead><tr>{#each JOURS as j}<th class="size-9 text-xs font-normal text-muted-foreground" scope="col">{j}</th>{/each}</tr></thead>
+              <thead><tr>{#each JOURS as j}<th class="size-9 text-petit font-normal text-muted-foreground" scope="col">{j}</th>{/each}</tr></thead>
               <tbody>
                 {#each semaines(premier) as semaine}
                   <tr>
@@ -140,17 +142,17 @@
                         {#if j}
                           {@const plein = complet(j)}
                           {@const bord = j === arrivee || j === finTrace}
-                          <button type="button" data-jour={j} data-complet={plein ? 'oui' : null}
+                          <Button variant="ghost" data-jour={j} data-complet={plein ? 'oui' : null}
                             aria-label={long(j) + (plein ? ', complet' : '')} aria-pressed={bord}
                             disabled={!possible(j) && !bord}
                             onmouseenter={() => (survol = j)} onmouseleave={() => (survol = '')}
                             onclick={() => choisir(j)}
-                            class={['size-9 text-sm tabular-nums transition-colors',
-                              bord ? 'rounded-md bg-primary font-medium text-primary-foreground'
-                                : dans(j) ? 'bg-primary/25' : 'rounded-md hover:bg-muted',
+                            class={['size-9 border-transparent px-0 tabular-nums',
+                              bord ? 'bg-primary font-medium text-primary-foreground hover:bg-primary'
+                                : dans(j) ? 'bg-primary/25 rounded-md' : '',
                               plein && !bord ? 'text-muted-foreground line-through' : '',
-                              !possible(j) && !bord ? 'cursor-not-allowed opacity-35 hover:bg-transparent' : ''].join(' ')}>
-                            {Number(j.slice(8))}</button>
+                              !possible(j) && !bord ? 'cursor-not-allowed opacity-35' : ''].join(' ')}>
+                            {Number(j.slice(8))}</Button>
                         {/if}
                       </td>
                     {/each}
@@ -161,11 +163,11 @@
           </div>
         {/each}
       </div>
-      <p class="mt-2 text-xs text-muted-foreground">Jours barrés : chambre complète. Échap pour fermer.</p>
+      <p class="mt-2 text-petit text-muted-foreground">Jours barrés : chambre complète. Échap pour fermer.</p>
     </div>
   {/if}
 
   {#if arrivee && depart && !ouvert}
-    <p class="text-xs text-muted-foreground">{periode(arrivee, depart)}</p>
+    <p class="text-petit text-muted-foreground">{periode(arrivee, depart)}</p>
   {/if}
 </div>

@@ -153,6 +153,7 @@ class Base:
         self.chemin = Path(chemin)
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
         self._verrou = threading.RLock()
+        self.ecritures = None       # 0.13.0 : posé par main.assembler (écritures chez les services, au Journal commun)
         self._cx = sqlite3.connect(self.chemin, check_same_thread=False, isolation_level=None)
         self._cx.row_factory = sqlite3.Row
         self._cx.execute("PRAGMA journal_mode=WAL")

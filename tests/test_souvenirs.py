@@ -102,8 +102,8 @@ def test_prochain_journal_lu_corrige_puis_relu(maitre, peuple):
     assert maitre.get("/api/personnes/p-alice/prochain").json()["prochain"]["numero"] == 7          # cache oublié
     assert maitre.put("/api/personnes/p-alice/prochain", json={"journal": None}).status_code == 200
     assert g.ecritures[-1][2] == {"journal": None}
-    ecr = [e for e in peuple["registre"].base.lignes("SELECT * FROM journal_ecritures") if e["service"] == "gazette"]
-    assert len(ecr) == 2 and all("Alice" not in e["quoi"] + e["detail"] for e in ecr)
+    ecr = [e for e in maitre.get("/api/journal").json()["lignes"] if e["service"] == "gazette"]
+    assert len(ecr) == 2 and all("Alice" not in e["phrase"] + (e["detail"] or "") for e in ecr)
     g.panne = True
     assert maitre.put("/api/personnes/p-alice/prochain", json={"journal": "gazette"}).status_code == 502
 

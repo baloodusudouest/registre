@@ -53,6 +53,7 @@ class Config:
     wifi_mdp: str = ""
     wifi_securite: str = "WPA"
     lien_invite_base: str = ""
+    changelog: Path | None = None    # 0.13.0 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
 
 
 def charger() -> Config:

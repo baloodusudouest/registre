@@ -2,6 +2,10 @@
 
 À chaque écran : aucune erreur de page, aucun débordement horizontal de la page (la frise défile dans son cadre).
 Sautés si Playwright ou l'interface compilée manquent (la CI les installe).
+
+Charte 0.17.0 (Registre 0.13.0) : un geste qui efface ou clôt passe par BoutonMaintenu (appui maintenu à la souris, deux
+temps au toucher) ; « À traiter » est une grille de tuiles dont une seule liste est ouverte ; dates communes, en nuits.
+Les expressions régulières tournent en JavaScript (`\b` ne connaît pas les accents) : on compare des textes exacts.
 """
 from __future__ import annotations
 
@@ -65,8 +69,33 @@ def _ouvrir(navigateur, adresse, taille, secret):
     page.goto(adresse + "/")
     page.fill("#mot-de-passe", secret or demo.MDP)
     page.get_by_role("button", name="Se connecter").click()
-    page.get_by_role("heading", name="Séjours").wait_for()
+    page.get_by_role("heading", name="Séjours", exact=True).wait_for()
     return ctx, page, erreurs
+
+
+def _maintenir(page, bouton, ms: int = 1800):
+    """Appui maintenu à la souris sur un BoutonMaintenu (1,5 s) : le geste n'a lieu qu'au bout du temps."""
+    bouton.scroll_into_view_if_needed()
+    bouton.hover()
+    page.mouse.down()
+    page.wait_for_timeout(ms)
+    page.mouse.up()
+
+
+def _tuile(page, nom: str):
+    """La tuile « À traiter » dont le nom commence par `nom` (son nom accessible est « <nom> : <nombre> »)."""
+    t = page.locator("[role=group] button[aria-pressed]").filter(has_text=nom)
+    t.first.wait_for()
+    return t.first
+
+
+def _a_traiter(page, adresse, nom: str):
+    """Ouvre « À traiter » puis la liste de la tuile `nom`."""
+    page.goto(adresse + "/#/a-traiter")
+    page.get_by_role("heading", name="À traiter", exact=True).wait_for()
+    t = _tuile(page, nom)
+    t.click()
+    page.get_by_role("heading", name=nom, exact=True).wait_for()
 
 
 def _jour(n: int) -> str:
@@ -80,12 +109,13 @@ def _jour(n: int) -> str:
 def _cliquer_jour(page, jour: str, cal: str = "dates"):
     """Avance le calendrier `cal` jusqu'au mois du jour, puis clique le jour (0.6.0)."""
     boite = page.locator(f"[data-calendrier='{cal}']")
-    for _ in range(14):
+    for _ in range(40):
         bouton = boite.locator(f"[data-jour='{jour}']")
         if bouton.count() and bouton.first.is_visible():
             bouton.first.click()
             return
-        boite.get_by_role("button", name="Mois suivant").click()
+        premier = boite.locator("[data-mois]").first.get_attribute("data-mois")      # « 2027-03 » : le premier mois montré
+        boite.get_by_role("button", name="Mois précédent" if jour[:7] < premier else "Mois suivant").click()
     raise AssertionError(f"jour {jour} introuvable dans le calendrier {cal}")
 
 
@@ -120,13 +150,13 @@ def test_ecrans(navigateur, adresse, taille):
         page.get_by_role("heading", name="Nouveau séjour").wait_for()
         _controler(page, erreurs, f"{taille}-nouveau")
         page.goto(adresse + "/#/a-traiter")
-        page.get_by_role("heading", name="À traiter").wait_for()
+        page.get_by_role("heading", name="À traiter", exact=True).wait_for()
         _controler(page, erreurs, f"{taille}-a-traiter")
         page.goto(adresse + "/#/connexion")
         page.wait_for_timeout(300)
         _controler(page, erreurs, f"{taille}-connexion")
         page.goto(adresse + "/#/reglages")
-        page.get_by_role("heading", name="Réglages").wait_for()
+        page.get_by_role("heading", name="Réglages", exact=True).wait_for()
         page.get_by_text("Chambre jaune").first.wait_for()
         _controler(page, erreurs, f"{taille}-reglages")
     finally:
@@ -142,8 +172,7 @@ def test_parcours_nouveau_sejour_puis_annulation(navigateur, adresse):
         page.get_by_label("Premier invité").fill("Noé Garnier")
         page.get_by_role("button", name="Créer le séjour").click()
         page.get_by_role("heading", name="Noé Garnier").wait_for()
-        page.get_by_role("button", name="Annuler le séjour").click()
-        page.get_by_role("button", name="Annuler le séjour").last.click()
+        _maintenir(page, page.get_by_role("button", name="Annuler le séjour"))
         page.get_by_text("Séjour annulé.").first.wait_for()
         _controler(page, erreurs, "iphone-annule")
     finally:
@@ -155,8 +184,11 @@ def test_hote_ne_voit_pas_les_reglages_du_maitre(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", demo.CODE)
     try:
         page.goto(adresse + "/#/reglages")
-        page.get_by_text("Connecté comme Hôte de démonstration").wait_for()
+        page.get_by_role("heading", name="État", exact=True).wait_for()
         assert page.get_by_text("Terminer tous les séjours en cours").count() == 0
+        for titre in ("Chambres", "Invitation et porte-carte", "Restaurer les réglages", "Journal", "Reprise depuis Home Assistant"):
+            assert page.get_by_role("heading", name=titre, exact=True).count() == 0, titre      # le maître seulement
+        page.get_by_role("button", name="Se déconnecter").wait_for()
         _controler(page, erreurs, "pc-reglages-hote")
     finally:
         ctx.close()
@@ -164,23 +196,22 @@ def test_hote_ne_voit_pas_les_reglages_du_maitre(navigateur, adresse):
 
 @pytest.mark.parametrize("taille", list(TAILLES))
 def test_fiche_alimentation_lue_et_modifiee(navigateur, adresse, taille):
-    """Tranche carnet : allergies en rouge, ajout écrit chez carnet, retrait d'allergie confirmé."""
+    """Tranche carnet : allergies en rouge, ajout écrit chez carnet, retrait d'allergie par appui maintenu."""
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
         page.get_by_role("link", name="Camille Ferrand").first.click()
         page.get_by_role("heading", name="Camille Ferrand").wait_for()
         bloc = page.locator("[data-aliments='p1']")
-        bloc.get_by_text("fruits à coque").wait_for()
-        assert bloc.get_by_text("bonbons acidulés").count() == 1
+        bloc.get_by_text("fruits à coque", exact=True).wait_for()
+        assert bloc.get_by_text("bonbons acidulés", exact=True).count() == 1
         _controler(page, erreurs, f"{taille}-fiche-aliments")
         kiwi = f"kiwi {taille}"                       # le serveur est commun aux deux tailles
         bloc.get_by_label("Ajouter : Allergies").fill(kiwi)
         bloc.get_by_label("Ajouter : Allergies").press("Enter")
-        bloc.get_by_text(kiwi).wait_for()
-        bloc.get_by_role("button", name=f"Retirer {kiwi}").click()
-        page.get_by_role("alertdialog").get_by_role("button", name="Retirer").click()
-        page.wait_for_timeout(300)
-        assert bloc.get_by_text(kiwi).count() == 0 and bloc.get_by_text("fruits à coque").count() == 1
+        bloc.get_by_text(kiwi, exact=True).wait_for()
+        _maintenir(page, bloc.get_by_role("button", name=f"Retirer {kiwi}"))     # appui maintenu : plus de panneau de confirmation
+        page.wait_for_function("(k) => !document.body.innerText.includes(k)", arg=kiwi)
+        assert bloc.get_by_text(kiwi, exact=True).count() == 0 and bloc.get_by_text("fruits à coque", exact=True).count() == 1
         _controler(page, erreurs, f"{taille}-fiche-aliments-modifiee")
     finally:
         ctx.close()
@@ -271,7 +302,7 @@ def test_deux_invites_sur_une_page(navigateur, adresse):
         page.get_by_role("heading", name="Zoé Lemaire").wait_for()
         page.goto(adresse + "/#/sejours")
         page.locator("details[data-repliable]").first.wait_for()
-        page.evaluate("document.querySelectorAll('details[data-repliable]').forEach((d) => { d.open = true })")   # 0.12.0 : liste de plus de 5 repliée au départ
+        page.evaluate("document.querySelectorAll('details[data-repliable]').forEach((d) => { d.open = true })")   # liste de plus de 5 : repliée au départ
         page.get_by_role("link", name="Paul Lemaire").first.wait_for()
     finally:
         ctx.close()
@@ -489,13 +520,14 @@ def test_souvenirs_livre_d_or_photos_et_panne_isolee(navigateur, adresse, taille
 def test_a_traiter_et_reprise_dans_reglages(navigateur, adresse, taille):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
-        page.goto(adresse + "/#/a-traiter")
-        page.get_by_role("heading", name="Évènements à vérifier").wait_for()
-        page.get_by_role("heading", name="Invités à rattacher").wait_for()
-        page.get_by_text("Mot ancien sans date de séjour.").wait_for()
+        _a_traiter(page, adresse, "Évènements à vérifier")
         assert page.get_by_role("button", name="Écarter").count() == 3
         page.get_by_text("Évènement répété").wait_for()
+        _tuile(page, "Invités à rattacher").click()
+        page.get_by_role("heading", name="Invités à rattacher", exact=True).wait_for()
         assert page.get_by_role("button", name="Garder en nom libre").count() >= 1
+        _tuile(page, "Mots sans séjour").click()
+        page.get_by_text("Mot ancien sans date de séjour.").wait_for()
         _controler(page, erreurs, f"{taille}-a-traiter-reprise")
         page.goto(adresse + "/#/reglages")
         bloc = page.locator("[data-reprise]")
@@ -540,8 +572,7 @@ def test_corriger_les_dates_d_un_sejour_repris(navigateur, adresse):
         page.get_by_role("heading", name="Gaspard Fabre").wait_for()
         page.get_by_role("button", name="Corriger", exact=True).click()
         boite = page.locator("[data-corriger]")
-        boite.get_by_label("Arrivée").fill(_jour(-151))
-        boite.get_by_label("Départ (inclus)").fill(_jour(-148))
+        _dates(page, _jour(-151), _jour(-148), cal="dates-corriger")          # le même calendrier que partout
         boite.locator("[data-apercu]").get_by_text("Après :").wait_for()
         assert "Avant" in boite.locator("[data-apercu]").inner_text()
         _controler(page, erreurs, "pc-corriger-dates")
@@ -552,8 +583,7 @@ def test_corriger_les_dates_d_un_sejour_repris(navigateur, adresse):
         # un chevauchement (le séjour de Rémi ou de Sonia, jamais modifié par un test) est refusé avec un message
         page.get_by_role("button", name="Corriger", exact=True).click()
         boite = page.locator("[data-corriger]")
-        boite.get_by_label("Arrivée").fill(_jour(-151))
-        boite.get_by_label("Départ (inclus)").fill(_jour(-89))
+        _dates(page, _jour(-151), _jour(-89), cal="dates-corriger")
         boite.get_by_text("chevauchent").wait_for()
         assert boite.get_by_role("button", name="Corriger les dates").is_disabled()
     finally:
@@ -564,16 +594,19 @@ def test_n_a_pas_eu_lieu_sur_iphone(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
     try:
         page.get_by_role("tab", name="Passés").click()
-        page.locator("[data-passes]").get_by_role("link", name="Anaïs Perrin").click()
-        page.get_by_role("heading", name="Anaïs Perrin").wait_for()
+        page.locator("[data-passes]").get_by_role("link", name="Bérénice Perrin").click()
+        page.get_by_role("heading", name="Bérénice Perrin").wait_for()
         page.get_by_role("button", name="Corriger", exact=True).click()
         boite = page.locator("[data-corriger]")
         boite.get_by_label("N'a pas eu lieu").check()
         boite.get_by_label("Motif (facultatif)").fill("Annulé par l'invitée")
-        assert boite.get_by_role("button", name="N'a pas eu lieu").is_disabled()
-        boite.get_by_label("Oui, ce séjour n'a pas eu lieu").check()
         _controler(page, erreurs, "iphone-n-a-pas-eu-lieu")
-        boite.get_by_role("button", name="N'a pas eu lieu").click()
+        bouton = boite.get_by_role("button", name="N'a pas eu lieu")
+        page.mouse.move(0, 0)
+        bouton.click()                                         # un clic court ne fait rien : il faut maintenir
+        page.wait_for_timeout(300)
+        assert page.get_by_text("Séjour marqué : n'a pas eu lieu.").count() == 0
+        _maintenir(page, bouton)
         page.get_by_text("Séjour marqué : n'a pas eu lieu.").wait_for()
         assert "Annulé" in page.inner_text("header") and page.get_by_role("button", name="Corriger", exact=True).count() == 0
         _controler(page, erreurs, "iphone-n-a-pas-eu-lieu-fait")
@@ -626,8 +659,7 @@ def _ouvrir_souvenirs(page, adresse):
 def test_mots_sans_sejour_menus_et_panneaux_sans_debordement(navigateur, adresse, taille):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
-        page.goto(adresse + "/#/a-traiter")
-        page.get_by_role("heading", name="Mots sans séjour").wait_for()
+        _a_traiter(page, adresse, "Mots sans séjour")
         _mot(page, "m-nora").wait_for()
         assert _mot(page, "m-annule").locator("[data-motif]").inner_text() == "séjour annulé"
         m = _menu_ranger(page, "m-nora")
@@ -640,11 +672,8 @@ def test_mots_sans_sejour_menus_et_panneaux_sans_debordement(navigateur, adresse
         m.get_by_role("button", name="Changer le signataire").click()
         m.locator("[data-choix-signataire]").wait_for()
         _controler(page, erreurs, f"{taille}-mots-signataire")
-        m.get_by_role("button", name="Supprimer", exact=True).click()
-        m.get_by_text("Supprimer ce mot du livre d'or ?").wait_for()
         _controler(page, erreurs, f"{taille}-mots-supprimer")
-        m.get_by_role("button", name="Annuler").last.click()
-        assert m.locator("[data-confirmer-suppression]").count() == 0
+        assert m.get_by_role("alertdialog").count() == 0           # plus de panneau de confirmation : appui maintenu
     finally:
         ctx.close()
 
@@ -652,7 +681,7 @@ def test_mots_sans_sejour_menus_et_panneaux_sans_debordement(navigateur, adresse
 def test_mots_sans_sejour_rattacher_puis_supprimer_sur_pc(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
     try:
-        page.goto(adresse + "/#/a-traiter")
+        _a_traiter(page, adresse, "Mots sans séjour")
         _mot(page, "m-maxi").wait_for()
         m = _menu_ranger(page, "m-maxi")
         m.get_by_role("button", name="Rattacher à un séjour").click()
@@ -664,11 +693,13 @@ def test_mots_sans_sejour_rattacher_puis_supprimer_sur_pc(navigateur, adresse):
         m.locator("[data-confirmer-sejour]").click()
         page.get_by_text("Mot rattaché au séjour.").wait_for()
         _mot(page, "m-maxi").wait_for(state="detached")
-        # supprimer : confirmation, puis le message de carnet est relayé
+        # supprimer : appui maintenu, puis le message de carnet est relayé
         m = _menu_ranger(page, "m-passant")
-        m.get_by_role("button", name="Supprimer", exact=True).click()
-        m.get_by_text("Supprimer ce mot du livre d'or ?").wait_for()
-        m.locator("[data-confirmer-suppression]").get_by_role("button", name="Supprimer").click()
+        page.mouse.move(0, 0)
+        m.get_by_role("button", name="Supprimer", exact=True).click()           # un clic court ne supprime rien
+        page.wait_for_timeout(300)
+        assert _mot(page, "m-passant").count() == 1
+        _maintenir(page, m.get_by_role("button", name="Supprimer", exact=True))
         page.get_by_text("todo.livre_or", exact=False).wait_for()
         _mot(page, "m-passant").wait_for(state="detached")
         _controler(page, erreurs, "pc-mots-apres-gestes")
@@ -679,7 +710,7 @@ def test_mots_sans_sejour_rattacher_puis_supprimer_sur_pc(navigateur, adresse):
 def test_mots_sans_sejour_laisser_hors_sejour_sur_iphone(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
     try:
-        page.goto(adresse + "/#/a-traiter")
+        _a_traiter(page, adresse, "Mots sans séjour")
         m = _menu_ranger(page, "m-nora")
         m.get_by_role("button", name="Laisser hors séjour").click()
         page.get_by_text("Mot laissé hors séjour : il reste chez carnet.").wait_for()
@@ -745,7 +776,7 @@ def test_hote_n_a_pas_le_bouton_supprimer(navigateur, adresse):
     from tests import demo
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", demo.CODE)
     try:
-        page.goto(adresse + "/#/a-traiter")
+        _a_traiter(page, adresse, "Mots sans séjour")
         m = _menu_ranger(page, "m-annule")
         m.get_by_role("button", name="Rattacher à un séjour").wait_for()
         assert m.get_by_role("button", name="Supprimer", exact=True).count() == 0
@@ -765,8 +796,7 @@ def test_carnet_sans_rangement_tuile_et_souvenirs_en_lecture_seule(navigateur, a
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     carnet.capacites_annoncees = []
     try:
-        page.goto(adresse + "/#/a-traiter")
-        page.get_by_role("heading", name="Mots sans séjour").wait_for()
+        _a_traiter(page, adresse, "Mots sans séjour")
         page.locator("[data-mots-lecture-seule]").get_by_text("3.14.0", exact=False).wait_for()
         assert _mot(page, "m-annule").get_by_role("button", name="Ranger", exact=True).is_disabled()
         _controler(page, erreurs, f"{taille}-mots-lecture-seule")
@@ -786,11 +816,14 @@ def test_a_traiter_ouvert_sur_une_tuile_par_l_anneau(navigateur, adresse, taille
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
         page.goto(adresse + "/#/a-traiter?tuile=mots")
-        page.get_by_role("heading", name="À traiter").wait_for()
-        page.locator("section#mots").wait_for()
+        page.get_by_role("heading", name="À traiter", exact=True).wait_for()
+        page.locator("#mots").wait_for()
         page.wait_for_function("document.activeElement && document.activeElement.id === 'mots'")
-        for ident in ("annonces", "jetons-rattacher", "ha-a-corriger"):
-            assert page.locator(f"section#{ident}").count() == 1
+        page.get_by_role("heading", name="Mots sans séjour", exact=True).wait_for()      # la liste de la tuile visée est ouverte
+        ids = [t["id"] for t in page.request.get(adresse + "/api/maison/a-traiter").json()["tuiles"] if t["nombre"] > 0]
+        assert "mots" not in ids and len(ids) >= 2            # « mots » est hors badge : l'Anneau ne le compte pas, l'écran le montre
+        for ident in ids:                                                  # un id d'Anneau = un id d'écran (tirets)
+            assert page.locator(f"#{ident}").count() == 1, ident
         _controler(page, erreurs, f"{taille}-a-traiter-tuile")
     finally:
         ctx.close()

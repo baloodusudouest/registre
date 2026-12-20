@@ -67,7 +67,8 @@ def _mots(carnet, sans=None, sejour=None, hors=None):
 
 
 def _journal(maitre):
-    return maitre.get("/api/journal").json()["ecritures"]
+    """Les lignes du Journal commun (la plus récente d'abord)."""
+    return maitre.get("/api/journal").json()["lignes"]
 
 
 # ---------------------------------------------------------------- lecture : un mot = un groupe
@@ -211,8 +212,8 @@ def test_le_404_d_un_delete_est_un_succes(maitre, livre):
     assert maitre.delete("/api/livre-or/m1?cles=m1").status_code == 200
     r = maitre.delete("/api/livre-or/m1?cles=m1")                      # déjà supprimé (« mot inconnu ») : réussi
     assert r.status_code == 200 and r.json()["ok"] is True and "déjà supprimé" in r.json()["message"]
-    lignes = [e for e in _journal(maitre) if e["quoi"].startswith("mot du livre d'or supprimé")]
-    assert len(lignes) == 2 and all(e["ok"] for e in lignes)
+    lignes = [e for e in _journal(maitre) if e["phrase"].startswith("Mot du livre d'or supprimé")]
+    assert len(lignes) == 2 and all("pas abouti" not in (e["detail"] or "") for e in lignes)
 
 
 def test_un_autre_404_de_delete_est_une_erreur_et_le_409_dit_que_le_mot_a_change(maitre, livre):
@@ -227,7 +228,7 @@ def test_un_autre_404_de_delete_est_une_erreur_et_le_409_dit_que_le_mot_a_change
     c.mot_supprimer = route_absente
     r = maitre.delete("/api/livre-or/m1?cles=m1,m2")
     assert r.status_code == 404 and r.json()["detail"] == "Not Found"
-    assert not _journal(maitre)[0]["ok"]
+    assert "pas abouti" in _journal(maitre)[0]["detail"]
 
 
 def test_changer_le_signataire_sans_fiche_et_retour_auto_porte_l_auteur(hote, livre):
@@ -280,10 +281,10 @@ def test_carnet_en_lecture_seule_409_affiche_et_journalise(maitre, livre):
     c.lecture_seule = True
     _mots(c, sans=[mot("m1", TEXTE, [("p-alice", "Alice Martin")])])
     r = maitre.delete("/api/livre-or/m1")
-    assert r.status_code == 409 and "CARNET_LECTURE_SEULE" in r.json()["detail"]
+    assert r.status_code == 409 and "lecture seule" in r.json()["detail"].lower() and "CARNET_" not in r.json()["detail"]
     assert len(c.mots_sans_sejour) == 1
     ligne = _journal(maitre)[0]
-    assert ligne["ok"] == 0 and "refusé" in ligne["quoi"]
+    assert "pas abouti" in ligne["detail"] and "refusé" in ligne["phrase"] and "CARNET_" not in str(ligne)
 
 
 def test_carnet_en_panne_rien_n_est_garde(maitre, livre):
@@ -339,8 +340,10 @@ def test_le_journal_dit_le_geste_et_jamais_le_texte_du_mot(maitre, hote, livre):
     _mots(c, sans=[mot("abcdef0123456789", TEXTE, [("p-alice", "Alice Martin")])])
     assert hote.put("/api/livre-or/abcdef0123456789/sejour", json={"sejour_id": sid, "cles": []}).status_code == 200
     ligne = _journal(maitre)[0]
-    assert ligne["service"] == "carnet" and ligne["sejour_id"] == sid and ligne["ok"] == 1
-    assert "rattaché" in ligne["quoi"] and "(hote)" in ligne["quoi"] and "abcdef0123" in ligne["detail"]
+    assert ligne["service"] == "carnet" and ligne["origine"] == "ecran"
+    assert "rattaché" in ligne["phrase"] and "par Hôte d'essai" in ligne["phrase"] and "hote" not in ligne["phrase"]
+    assert "abcdef0123" in ligne["detail"] and f"Séjour n° {sid[-6:]}" in ligne["detail"]       # le repère, replié dans le détail
+    assert "Chambre bleue" in ligne["phrase"] and sid not in ligne["phrase"]                   # le séjour se reconnaît par sa chambre
     assert all("secret" not in str(e) and "Alice" not in str(e) for e in _journal(maitre))
 
 

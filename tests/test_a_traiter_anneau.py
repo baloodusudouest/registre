@@ -6,7 +6,7 @@ from app import main
 
 INV = [{"nom": "Zéphyrine Quartz", "personne_id": "p-zephyrine"}]
 CLE = {"Authorization": "Bearer cle-anneau-essai"}
-IDS = {"annonces", "jetons", "evenements", "jetons-rattacher", "ha-a-corriger", "rattacher", "mots"}
+IDS = {"annonces", "jetons", "evenements", "jetons-rattacher", "ha-a-corriger", "rattacher"}
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +43,9 @@ def test_ids_et_nombres_egaux_a_ceux_de_l_ecran(maitre, maison_essai, monkeypatc
     ecran = {t["id"].replace("_", "-"): t["nombre"] for t in maitre.get("/api/a-traiter").json()["tuiles"]}
     r = _lire(maitre, CLE).json()
     lues = {t["id"]: t for t in r["tuiles"]}
-    assert IDS <= set(lues) and "version" not in lues
+    assert IDS <= set(lues) and "version" not in lues and "mots" not in lues     # tuiles hors badge écartées
+    # le total de l'Anneau est celui de /health et de /ha/etat
+    assert sum(t["nombre"] for t in lues.values()) == main._nombre_a_traiter()
     assert {i: lues[i]["nombre"] for i in lues} == {i: ecran[i] for i in lues}
     assert lues["jetons"]["nombre"] == 1 and lues["jetons"]["nom"] == "Jetons à supprimer"
     assert lues["jetons"]["lien"] == "#/a-traiter?tuile=jetons"

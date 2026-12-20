@@ -39,9 +39,11 @@ def description_evenement(annonce: dict) -> str:
 
 
 def _journal(base: Base, service: str, quoi: str, sejour_id: str, detail: str = "", ok: bool = True) -> None:
-    base.executer("INSERT INTO journal_ecritures (quand, service, quoi, sejour_id, detail, ok) VALUES (?, ?, ?, ?, ?, ?)",
-                  (datetime.now(timezone.utc).isoformat(timespec="seconds"), service, quoi, sejour_id, detail[:300],
-                   int(ok)))
+    """Une écriture chez un service, au Journal commun (0.13.0 : plus de table à part). Sans Journal posé sur la base
+    (essais de la base seule), rien n'est noté."""
+    ecritures = getattr(base, "ecritures", None)
+    if ecritures is not None:
+        ecritures.noter(service, quoi, sejour_id, detail, ok)
 
 
 class AbonneCalendrier:

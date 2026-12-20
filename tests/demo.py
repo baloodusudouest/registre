@@ -86,7 +86,7 @@ def preparer(dossier: Path) -> None:
     ha.ajouter_evenement("calendar.chambre_jaune", "Sonia Clerc", j(-90), j(-88))    # un seul lit : chevauchement
     # 0.7.1 : deux séjours repris à corriger (dates ; « n'a pas eu lieu »), sur la chambre jaune
     ha.ajouter_evenement("calendar.chambre_jaune", "Gaspard Fabre", j(-150), j(-147), location="Chez Gaspard")
-    ha.ajouter_evenement("calendar.chambre_jaune", "Anaïs Perrin", j(-170), j(-167))
+    ha.ajouter_evenement("calendar.chambre_jaune", "Bérénice Perrin", j(-170), j(-167))
     main.ETAT["reprise"].executer(depuis=date(2020, 1, 1))
     passe = reg.base.ligne("SELECT id FROM sejours WHERE repris = 1 AND chambre = 'verte' AND arrivee = ?",
                            ((a + timedelta(days=-40)).isoformat(),))

@@ -7,13 +7,15 @@
   // Supprimer : maître seulement (le bouton n'existe pas pour l'hôte).
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
-  import { periodeCourte } from '$lib/format.js'
+  import { periode } from '$lib/format.js'
+  import { dateCourte } from '$lib/dates.ts'
 
   let { mot, rangement = { possible: false, message: '' }, maitre = false, sejourId = '', ontermine = () => {} } = $props()
 
   let menu = $state(false)
-  let action = $state('')                 // '' | 'sejour' | 'signataire' | 'supprimer'
+  let action = $state('')                 // '' | 'sejour' | 'signataire'
   let erreur = $state('')
   let attente = $state(false)
 
@@ -113,9 +115,9 @@
 
 <div class="min-w-0" data-mot={mot.cle}>
   <p class="whitespace-pre-line break-words">{mot.message}</p>
-  <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+  <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-petit text-muted-foreground">
     <span class="break-words" data-signataires>{noms}</span>
-    {#if mot.le}<span>· {mot.le.slice(0, 10)}</span>{/if}
+    {#if mot.le}<span>· {dateCourte(mot.le)}</span>{/if}
     {#if sejourId}
       <span class="rounded-full border px-2 py-0.5" data-place={mot.place}>{mot.place === 'main' ? 'placé à la main' : 'automatique'}</span>
     {/if}
@@ -143,36 +145,37 @@
         <Button size="sm" variant="ghost" class={bouton} disabled={attente} onclick={laisserHors}>Laisser hors séjour</Button>
       {/if}
       {#if maitre}
-        <Button size="sm" variant="ghost" class={bouton + ' text-destructive'} onclick={() => { action = 'supprimer'; erreur = '' }}>Supprimer</Button>
+        <!-- Geste qui efface : appui maintenu (souris) ou deux temps (toucher), sans panneau de confirmation -->
+        <BoutonMaintenu forme="bouton" nom="Supprimer" disabled={attente} onconfirme={supprimer} class="justify-start" />
       {/if}
     </div>
   {/if}
 
   {#if action === 'sejour'}
     <div class="mt-2 rounded-xl border bg-background p-3" data-choix-sejour>
-      <label class="flex flex-col gap-1 text-sm">Séjour (nom d'invité ou date)
+      <label class="flex flex-col gap-1 text-secondaire">Séjour (nom d'invité ou date)
         <input type="search" bind:value={recherche} oninput={taper} autocomplete="off" maxlength="60"
-          placeholder="Alice, 12/08/2026, 08/2026…" class="h-10 rounded-lg border border-input bg-transparent px-3 text-base" />
+          placeholder="Nom d'un invité, ou date (jj/mm/aaaa)" class="h-10 rounded-lg border border-input bg-transparent px-3 text-courant" />
       </label>
       {#if propositions === null}
-        <p class="mt-2 text-sm text-muted-foreground">Lecture des séjours…</p>
+        <p class="mt-2 text-secondaire text-muted-foreground">Lecture des séjours…</p>
       {:else if !propositions.length}
-        <p class="mt-2 text-sm text-muted-foreground">{recherche.trim() ? 'Aucun séjour ne correspond.' : 'Aucun séjour proposé : tape un nom ou une date.'} Seuls les séjours que carnet a reçus sont proposés.</p>
+        <p class="mt-2 text-secondaire text-muted-foreground">{recherche.trim() ? 'Aucun séjour ne correspond.' : 'Aucun séjour proposé : tape un nom ou une date.'} Seuls les séjours que carnet a reçus sont proposés.</p>
       {:else}
-        <ul class="mt-2 flex flex-col divide-y text-sm">
+        <ul class="mt-2 flex flex-col divide-y text-secondaire">
           {#each propositions as p (p.id)}
             <li>
-              <button type="button" class={['flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2 py-2 text-left hover:bg-accent', choix?.id === p.id && 'bg-accent']}
+              <Button variant="ghost" class={['h-auto w-full min-w-0 flex-col items-start gap-0.5 px-2 py-2 text-left whitespace-normal', choix?.id === p.id && 'bg-accent']}
                 aria-pressed={choix?.id === p.id} onclick={() => (choix = p)} data-proposition>
                 <span class="break-words font-medium">{p.invites.join(' & ') || 'Séjour'}</span>
-                <span class="text-xs text-muted-foreground">{p.chambre_nom} · {periodeCourte(p.arrivee, p.depart)}{p.raison ? ' · ' + p.raison : ''}</span>
-              </button>
+                <span class="text-petit text-muted-foreground">{p.chambre_nom} · {periode(p.arrivee, p.depart)}{p.raison ? ' · ' + p.raison : ''}</span>
+              </Button>
             </li>
           {/each}
         </ul>
       {/if}
       {#if choix}
-        <p class="mt-3 text-sm">Ranger ce mot de {noms} chez <strong>{choix.invites.join(' & ')}</strong> ({choix.chambre_nom}, {periodeCourte(choix.arrivee, choix.depart)}) ?</p>
+        <p class="mt-3 text-secondaire">Ranger ce mot de {noms} chez <strong>{choix.invites.join(' & ')}</strong> ({choix.chambre_nom}, {periode(choix.arrivee, choix.depart)}) ?</p>
         <div class="mt-2 flex flex-wrap gap-2">
           <Button size="sm" disabled={attente} onclick={rattacher} data-confirmer-sejour>Confirmer</Button>
           <Button size="sm" variant="ghost" onclick={fermer}>Annuler</Button>
@@ -186,8 +189,8 @@
   {#if action === 'signataire'}
     <div class="mt-2 flex flex-col gap-3 rounded-xl border bg-background p-3" data-choix-signataire>
       {#if mot.signataires.length > 1}
-        <label class="flex flex-col gap-1 text-sm">Signataire à remplacer
-          <select bind:value={ancien} class="h-10 rounded-lg border border-input bg-background px-3 text-base">
+        <label class="flex flex-col gap-1 text-secondaire">Signataire à remplacer
+          <select bind:value={ancien} class="h-10 rounded-lg border border-input bg-background px-3 text-courant">
             {#each mot.signataires as x (x.cle)}<option value={x.cle}>{x.nom || 'Signature inconnue'}</option>{/each}
           </select>
         </label>
@@ -200,16 +203,5 @@
     </div>
   {/if}
 
-  {#if action === 'supprimer'}
-    <div class="mt-2 rounded-xl border border-destructive/50 bg-background p-3" role="alertdialog" aria-label="Confirmer la suppression" data-confirmer-suppression>
-      <p class="text-sm font-medium">Supprimer ce mot du livre d'or ?</p>
-      <p class="mt-1 text-sm text-muted-foreground">Il ne reviendra pas{mot.cles.length > 1 ? ` (les ${mot.cles.length} lignes du mot, une par signataire)` : ''}. Carnet dira ce qu'il en reste dans Home Assistant.</p>
-      <div class="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="destructive" disabled={attente} onclick={supprimer}>Supprimer</Button>
-        <Button size="sm" variant="ghost" onclick={fermer}>Annuler</Button>
-      </div>
-    </div>
-  {/if}
-
-  {#if erreur}<p class="mt-2 text-sm text-destructive" role="alert" data-erreur-mot>{erreur}</p>{/if}
+  {#if erreur}<p class="mt-2 text-secondaire text-destructive" role="alert" data-erreur-mot>{erreur}</p>{/if}
 </div>

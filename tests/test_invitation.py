@@ -52,7 +52,7 @@ def test_porte_carte(maitre, maison_essai):
     r = maitre.get(f"/api/sejours/{s['id']}/porte-carte.pdf")
     assert r.status_code == 409 and "jeton" in r.json()["detail"]
     ann.tour()
-    assert "REGISTRE_LIEN_INVITE_BASE" in maitre.get(f"/api/sejours/{s['id']}/porte-carte.pdf").json()["detail"]
+    assert "lien d'accès invité n'est pas réglée" in maitre.get(f"/api/sejours/{s['id']}/porte-carte.pdf").json()["detail"]
     _regler(lien_invite_base="http://ha.essai:8123", wifi_ssid="Reseau-essai", wifi_mdp="mdp")
     r = maitre.get(f"/api/sejours/{s['id']}/porte-carte.pdf")
     assert r.status_code == 200 and r.content.startswith(b"%PDF") and r.headers["content-type"] == "application/pdf"

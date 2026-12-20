@@ -34,7 +34,7 @@
   const ch = $derived(chambres.find((c) => c.cle === chambre))
   const lits = $derived(litsOccupes(sejours, chambre, ch?.lits))
   const lits2 = $derived(litsOccupes(sejours, chambre, ch?.lits, { ajout: { arrivee, depart } }))
-  const champ = 'h-10 rounded-lg border border-input bg-transparent px-3 text-base'
+  const champ = 'h-10 rounded-lg border border-input bg-transparent px-3 text-courant'
 
   onMount(async () => {
     try {
@@ -100,15 +100,15 @@
   }
 </script>
 
-<a href="#/sejours" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+<a href="#/sejours" class="mb-4 inline-flex items-center gap-1.5 text-secondaire text-muted-foreground hover:text-foreground">
   <ArrowLeft class="size-4" aria-hidden="true" /> Séjours
 </a>
 <h1 class="titre mb-6">Nouveau séjour</h1>
 
 <section class="max-w-2xl rounded-2xl border bg-card p-5">
   <form class="flex flex-col gap-4" onsubmit={creer}>
-    <p class="text-sm text-muted-foreground">La chambre, les dates et les invités.</p>
-    <label class="flex flex-col gap-1 text-sm">Chambre
+    <p class="text-secondaire text-muted-foreground">La chambre, les dates et les invités.</p>
+    <label class="flex flex-col gap-1 text-secondaire">Chambre
       <select bind:value={chambre} onchange={changerChambre} class={champ} required disabled={!!cree}>
         {#each chambres as c}<option value={c.cle}>{c.nom} ({c.lits} lit{c.lits > 1 ? 's' : ''})</option>{/each}
       </select>
@@ -124,14 +124,14 @@
           <div class="flex-1"><ChoixPersonne bind:invite={inv2} {personnes} libelle="Deuxième invité" requis id="2" /></div>
           <Button type="button" variant="ghost" class="mt-5" onclick={() => (avec2 = false)}>Retirer</Button>
         </div>
-        <label class="flex items-center gap-2 text-sm">
+        <label class="flex items-center gap-2 text-secondaire">
           <input type="checkbox" bind:checked={autresDates} onchange={autres} /> À d'autres dates
         </label>
         {#if autresDates}
           <Calendrier bind:arrivee={arrivee2} bind:depart={depart2} lits={lits2} min={aujourdhui} id="dates2"
             libelleArrivee="Arrivée du deuxième invité" libelleDepart="Son dernier jour" />
         {:else}
-          <p class="text-xs text-muted-foreground">Mêmes dates que {inv1.nom.trim() || 'le premier invité'}, sur l'autre lit.</p>
+          <p class="text-petit text-muted-foreground">Mêmes dates que {inv1.nom.trim() || 'le premier invité'}, sur l'autre lit.</p>
         {/if}
       </div>
     {:else if ch && ch.lits > 1}
@@ -139,9 +139,9 @@
         <Plus class="size-4" aria-hidden="true" /> Ajouter un invité</Button></div>
     {/if}
 
-    {#if avisCarnet}<p class="text-xs text-muted-foreground">{avisCarnet}</p>{/if}
+    {#if avisCarnet}<p class="text-petit text-muted-foreground">{avisCarnet}</p>{/if}
     {#if erreur}
-      <p class="text-sm text-destructive" role="alert">{erreur}
+      <p class="text-secondaire text-destructive" role="alert">{erreur}
         {#if cree}<a class="ml-1 text-foreground underline" href={'#/sejour/' + cree}>Ouvrir sa fiche</a>{/if}</p>
     {/if}
     <Button type="submit" size="lg" disabled={attente || !chambres.length}>

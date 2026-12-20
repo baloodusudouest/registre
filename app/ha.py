@@ -167,7 +167,7 @@ class HomeAssistant:
     def supprimer_jeton(self, uid: str) -> bool:
         """Supprime le jeton d'invité d'uid donné. Faux s'il n'existait déjà plus."""
         if not self.peut_supprimer_jetons():
-            raise ErreurHA("aucun jeton administrateur (REGISTRE_HA_TOKEN_ADMIN) : suppression à la main")
+            raise ErreurHA("aucun jeton administrateur n'est réglé dans la stack : suppression à la main")
         cible = next((t for t in self._jetons_admin() if str(t.get("uid")) == uid), None)
         if cible is None or not isinstance(cible.get("id"), int):
             return False

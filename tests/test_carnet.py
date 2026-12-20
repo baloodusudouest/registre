@@ -39,7 +39,7 @@ def test_modifier_aliments_ecrit_chez_carnet(maitre, maison_essai):
     r = maitre.post("/api/personnes/p-alice/aliments", json={"ajouts": {"non_aimes": ["navet"]}})
     assert r.status_code == 502 and "injoignable" in r.json()["detail"]
     journal = str(maitre.get("/api/journal").json())
-    assert "kiwi" not in journal and "Alice" not in journal and "alimentation modifiée par maitre" in journal
+    assert "kiwi" not in journal and "Alice" not in journal and "Alimentation modifiée par Maître d'essai (carnet)" in journal
 
 
 def test_hote_peut_modifier_les_aliments(client, maison_essai):
