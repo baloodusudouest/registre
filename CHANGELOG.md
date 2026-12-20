@@ -1,5 +1,9 @@
 # Journal des versions — Registre
 
+## 0.13.1 — 20 décembre 2026 (un lien n'a plus de pourtour)
+- Bouton du socle 0.17.3 recopié : `Button variant="link"` n'a plus le pourtour couleur de l'appli, qui entourait le texte au ras et le laissait déborder (vu par Julien dans Douze points le 20/12/2026).
+- Jamais essayé sur la vraie installation.
+
 ## 0.13.0 — 20 décembre 2026 (charte commune 0.17.0, socle 0.17.1)
 
 Décision de Julien du 20/12/2026 : toutes les applis passent à la charte commune, une par lot. Registre reprend celle du pilote (Projectionniste 0.7.1) et de Gazette 0.37.0, garde son vert sauge (`#9dc3a7`) et son icône, et traite les remarques faites sur l'écran de Registre le 20/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux Home Assistant, de faux abonnés (Gazette, Sillage, carnet) et la maison de démonstration, sur PC et iPhone simulés.
