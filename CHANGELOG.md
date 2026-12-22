@@ -1,12 +1,23 @@
 # Journal des versions — Registre
 
+## 0.14.0 — 22 décembre 2026 (rattrapage du socle 0.18.1)
+- Socle 0.18.1 recopié (`maison.py`, `journal.py`, les trois fichiers de `lib/services/`, `ui/button`, `BoutonMaintenu`, `Journal`, `Repliable`, `Rail`) ; aucune adaptation propre n'existait dans ces fichiers. 
+- Boutons à bascule à la règle commune ; les jours du calendrier, les séjours proposés pour un mot et les tuiles d'À traiter gardent leur style (`data-selection="propre"`).
+- Journal : annuler la première saisie d'un réglage (nom de la maison, phrases) l'efface, « Annuler » devient un appui maintenu.
+- Copie de nuit : l'heure vient du socle (`maison.heure_copie`), 02:45 au lieu de 02:40.
+- Fiches « Foyer » de carnet : quand carnet dit que la fiche est un foyer (3.27.1), l'alimentation se lit sans champ d'ajout ni bouton de retrait, avec « Cette fiche est un foyer : modifie l'alimentation de chaque personne dans carnet. »
+- Copie de nuit : le Journal (`journal.db`) est copié avec la base.
+- Journal : annuler une ligne qui a changé depuis l'affichage est refusé (409, « Cette ligne a changé, recharge le Journal. »).
+- Connexion : en lecture seule, la fiche d'un service à geste dit « Lecture seule : ce geste est coupé. » au lieu d'un bouton grisé.
+- Jamais essayé sur la vraie installation.
+
 ## 0.13.1 — 20 décembre 2026 (un lien n'a plus de pourtour)
-- Bouton du socle 0.17.3 recopié : `Button variant="link"` n'a plus le pourtour couleur de l'appli, qui entourait le texte au ras et le laissait déborder (vu par Julien dans Douze points le 20/12/2026).
+- Bouton du socle 0.17.3 recopié : `Button variant="link"` n'a plus le pourtour couleur de l'appli, qui entourait le texte au ras et le laissait déborder (vu par le propriétaire dans Douze points le 20/12/2026).
 - Jamais essayé sur la vraie installation.
 
 ## 0.13.0 — 20 décembre 2026 (charte commune 0.17.0, socle 0.17.1)
 
-Décision de Julien du 20/12/2026 : toutes les applis passent à la charte commune, une par lot. Registre reprend celle du pilote (Projectionniste 0.7.1) et de Gazette 0.37.0, garde son vert sauge (`#9dc3a7`) et son icône, et traite les remarques faites sur l'écran de Registre le 20/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux Home Assistant, de faux abonnés (Gazette, Sillage, carnet) et la maison de démonstration, sur PC et iPhone simulés.
+Décision du propriétaire du 20/12/2026 : toutes les applis passent à la charte commune, une par lot. Registre reprend celle du pilote (Projectionniste 0.7.1) et de Gazette 0.37.0, garde son vert sauge (`#9dc3a7`) et son icône, et traite les remarques faites sur l'écran de Registre le 20/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux Home Assistant, de faux abonnés (Gazette, Sillage, carnet) et la maison de démonstration, sur PC et iPhone simulés.
 
 ### Interface
 - **Menu** : « À traiter » en premier (avec son nombre, le même que celui de l'Anneau), puis Séjours, Chambres, Personnes, puis Connexion et Réglages en dernier. L'icône de l'appli (`/icone.svg`, la même que sa tuile dans l'Anneau) précède son nom en haut du rail ; la version est en bas du rail et ouvre le changelog ; sur iPhone elle est en bas de Réglages. Aucun surtitre. Registre s'ouvre sur **Séjours** (`lib/config.js`, écrit aussi dans `docs/dossier.md`) ; une adresse précise ouvre toujours l'écran demandé.
@@ -37,10 +48,10 @@ Décision de Julien du 20/12/2026 : toutes les applis passent à la charte commu
 
 ### Laissé pour une prochaine version
 - **« Reprise depuis Home Assistant »** reste dans Réglages (action, pas un réglage) : la fiche Home Assistant de Connexion est un composant commun du socle, sans emplacement pour une action propre à l'appli ; à demander au socle.
-- **« L'IA du PC »** pour proposer les phrases du porte-carte et le message d'invitation (demande de Julien du 20/12/2026) : c'est une évolution à part (nouvelle fiche « IA du PC » dans Connexion, appel direct à l'IA du PC, une dépendance de plus). À cadrer ; rien n'est remplacé sans le choix de Julien, le wifi et le jeton ne partiraient jamais à l'IA (balises seulement).
+- **« L'IA du PC »** pour proposer les phrases du porte-carte et le message d'invitation (demande du propriétaire du 20/12/2026) : c'est une évolution à part (nouvelle fiche « IA du PC » dans Connexion, appel direct à l'IA du PC, une dépendance de plus). À cadrer ; rien n'est remplacé sans le choix du propriétaire, le wifi et le jeton ne partiraient jamais à l'IA (balises seulement).
 
 ## 0.12.0 — 19 décembre 2026 (listes repliables)
-Choix de Julien (19/12/2026) : toute liste vit dans un bloc qu'on peut replier pour moins faire défiler ; ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état (un rechargement repart de l'état de départ). Composant `Repliable` du socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel).
+Choix du propriétaire (19/12/2026) : toute liste vit dans un bloc qu'on peut replier pour moins faire défiler ; ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état (un rechargement repart de l'état de départ). Composant `Repliable` du socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel).
 - **Listes passées dans `Repliable`** : Séjours › Séjours en cours et à venir ; Chambres › Séjours de la chambre (une liste par chambre) ; Fiche du séjour › Invités du séjour, › Jetons d'accès, › Journaux, › Prévenus, › Journal du séjour ; Souvenirs › Mots du livre d'or, › Journaux du séjour ; fiche Personne › Journaux parus, › séjours à venir et séjours passés (reprise) ; Réglages › Écritures.
 - **Laissées telles quelles** : navigation et onglets, grille de tuiles de À traiter, listes principales d'un écran (Séjours passés, résultats de la recherche d'un invité, Personnes, tableau des chambres hors lignes), grille de photos, pastilles d'alimentation (jamais repliées : allergies visibles), listes déjà dans un bloc dédié du guide d'un service, champs de saisie des invités.
 - Les titres de liste qui doublaient l'en-tête du bloc restent dans la page, masqués à l'œil (`sr-only`).
@@ -49,7 +60,7 @@ Choix de Julien (19/12/2026) : toute liste vit dans un bloc qu'on peut replier p
 
 ## 0.11.0 — 17 décembre 2026 (fiche Personne : séjours, livre d'or et photos de tous ses séjours)
 
-Demande de Julien du 17/12/2026 : en ouvrant une personne, retrouver tous ses séjours avec leur livre d'or et leurs photos. Choix : une carte par séjour ; résumé (nombres, premier et dernier séjour) ; tous les mots du séjour, lecture seule ; 6 photos par séjour. **Jamais essayé sur la vraie installation** : essayé avec les faux carnet et Sillage des tests.
+Demande du propriétaire du 17/12/2026 : en ouvrant une personne, retrouver tous ses séjours avec leur livre d'or et leurs photos. Choix : une carte par séjour ; résumé (nombres, premier et dernier séjour) ; tous les mots du séjour, lecture seule ; 6 photos par séjour. **Jamais essayé sur la vraie installation** : essayé avec les faux carnet et Sillage des tests.
 
 - **`GET /api/annuaire/souvenirs?cle=…`** (session, maître ou hôte, lecture seule) : pour chaque séjour commencé de la personne, tous les mots du livre d'or du séjour (même ceux d'autres signataires) et ses 6 premières photos (`photos_total`, `photos_plus` quand Sillage en a rendu 24) ; résumé `sejours`, `jours`, `mots`, `photos`, `premier`, `dernier`, `prochain` (les séjours test ne comptent pas, mais restent affichés barrés). Réutilise les lectures des Souvenirs (même cache de 10 minutes, `?rafraichir=true` relit tout).
 - **Au plus 4 séjours lus en même temps** ; **coupe-circuit** : si carnet (ou Sillage) est en panne sur tout un lot, il n'est plus appelé pour le reste de la fiche (dernière lecture connue servie, message `carnet_erreur` / `sillage_erreur`). « Je n'ai pas ce séjour » (404) n'est pas une panne.
@@ -58,7 +69,7 @@ Demande de Julien du 17/12/2026 : en ouvrant une personne, retrouver tous ses s�
 
 ## 0.10.0 — 13 décembre 2026 (frise : une semaine à la fois)
 
-Demande de Julien du 13/12/2026 : avec quatre semaines affichées, les derniers jours étaient cachés à droite. **Jamais essayé sur la vraie installation.**
+Demande du propriétaire du 13/12/2026 : avec quatre semaines affichées, les derniers jours étaient cachés à droite. **Jamais essayé sur la vraie installation.**
 
 - La frise des séjours montre **deux semaines, du lundi au dimanche** ; les colonnes s'élargissent pour remplir la largeur (plus de défilement sur PC ; sur iPhone, colonnes étroites, défilement dans son cadre seulement si l'écran est plus étroit qu'un iPhone).
 - Boutons « ‹ Semaine » et « Semaine › » : un pas de 7 jours (au lieu de 28). « Aujourd'hui » revient au lundi de la semaine en cours.
@@ -67,7 +78,7 @@ Demande de Julien du 13/12/2026 : avec quatre semaines affichées, les derniers 
 
 ## 0.9.0 — 13 décembre 2026 (contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0)
 
-Choix de Julien du 13/12/2026 : l'icône « À traiter » de l'Anneau reprend chaque tuile « À traiter » de chaque appli ; un toucher ouvre Registre sur cette tuile. **Jamais essayé sur la vraie installation** : essayé avec les faux services des tests.
+Choix du propriétaire du 13/12/2026 : l'icône « À traiter » de l'Anneau reprend chaque tuile « À traiter » de chaque appli ; un toucher ouvre Registre sur cette tuile. **Jamais essayé sur la vraie installation** : essayé avec les faux services des tests.
 
 - **`GET /api/maison/a-traiter`** (monté par `maison.py` 0.12.0, session ou `ANNEAU_CLE`, jamais le jeton commun) : même calcul que l'écran (`_a_traiter`, complet), sans second calcul. Tuiles publiées : « Chambres à régler » (`chambres`), « Annonces non reçues » (`annonces`), « Jetons à supprimer » (`jetons`), « Évènements à vérifier » (`evenements`), « Jetons à rattacher » (`jetons-rattacher`), « Évènement HA à corriger à la main » (`ha-a-corriger`), « Invités à rattacher » (`rattacher`), « Mots sans séjour » (`mots`). Pas « Annonces en attente de version » : c'est une information, rien à décider.
 - **Après chaque geste d'écriture réussi** (POST, PUT, PATCH, DELETE hors `/api/maison/`), le calcul gardé 60 s est oublié (`A_TRAITER.oublier()`, un seul endroit : middleware).
@@ -88,7 +99,7 @@ Dossier « Ranger le livre d'or » et son annexe d'arbitrages (12/12/2026) ; con
 
 ## 0.7.1 — 12 décembre 2026 (« Corriger » un séjour repris)
 
-Décision de Julien du 12/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux HA et de faux abonnés.
+Décision du propriétaire du 12/12/2026. **Jamais essayé sur la vraie installation** : essayé avec le faux HA et de faux abonnés.
 
 - **Geste « Corriger »** sur un séjour **repris** seulement (`repris = 1`, maître ou hôte ; refusé en lecture seule, 409 ; refusé 409 sur un vrai séjour). Bouton « Corriger » dans la fiche (onglet Séjour), boîte à deux actions avec aperçu avant / après :
   - **Corriger les dates** (arrivée, départ inclus) : contrôle d'occupation de la reprise (compte aussi les séjours terminés, jamais le séjour lui-même) ; chevauchement refusé avec un message ; le départ doit rester avant aujourd'hui ; l'aperçu (`apercu: true`) ne fait que lire, permis même en lecture seule ; version + 1, ligne d'historique `dates_corrigees`, annonce à Gazette, Sillage, carnet (le drapeau `repris` reste).
@@ -103,7 +114,7 @@ Décision de Julien du 12/12/2026. **Jamais essayé sur la vraie installation** 
 Dossier « Séjours passés, chambres et personnes » v0.2 et contrat d'échange avec Gazette 0.34.0, Sillage 0.29.0 et carnet 3.13.0 (livrés ensemble ; Registre en dernier). **Jamais essayé sur la vraie installation** : tout a été essayé avec de faux services écrits d'après le contrat.
 
 - **Reprise de tous les séjours depuis les calendriers de HA** (`app/reprise.py`, Réglages, maître, lancée à la main, refusée en lecture seule) : journée entière = séjour ; à heure donnée, répété, titre vide, plus de 4 noms, dates illisibles, sans identifiant ou marqueur d'un séjour inconnu = tuile « Évènements à vérifier » (bouton « Écarter », jamais de séjour automatique). Suffixe « (dates) » retiré des noms ; deux évènements de même chambre et mêmes dates tombent sur le lit 1 puis le lit 2 (`lit_libre_reprise`, contrôle propre à la reprise qui compte aussi les séjours terminés) ; aucun lit libre : chevauchement signalé, jamais fusionné. Clé unique (`ha_calendrier`, `ha_uid`, `ha_debut`) : relancer, même après un plantage, ne crée jamais de doublon. Marqueur `registre:<id>` par `ha.poser_marqueur` (titre gardé, une ligne ajoutée, type de date inchangé, série répétée jamais touchée ; un échec n'arrête rien). Invités reliés à carnet seulement si le nom est sûr (un seul nom identique, accents et casse à part), sinon tuile « Invités à rattacher » et geste `rattacher_invite` (personne_id seul, version + 1, permis sur un séjour terminé).
-- **Boucle pompier (revue d'Ultron, décisions de Julien du 12/12/2026)** :
+- **Boucle pompier (revue d'Ultron, décisions du propriétaire du 12/12/2026)** :
   - **A** : seuls les séjours dont l'arrivée ET le départ sont passés sont « repris » (terminés, annoncés à Gazette, Sillage, carnet). Un évènement en cours ou à venir devient un **séjour normal** (`repris = 0`), annoncé à tous ; l'évènement d'origine est rattaché (clé + marqueur) et **réutilisé** par l'abonné calendrier, jamais recopié. Jetons : avec le jeton administrateur, Registre cherche le jeton déjà présent pour la chambre et ces dates (`ha.jeton_de_chambre`) et l'adopte, sinon en crée un ; sans jeton administrateur il n'en crée aucun et la tuile « Jetons à rattacher » (bouton « Rattaché à la main ») le dit.
   - **B** : déplacer ou annuler dans Registre un séjour issu d'un évènement de HA met à jour (dates) ou supprime l'évènement d'origine par son uid, en gardant titre, description et lieu ; une série répétée n'est jamais touchée ; évènement disparu : recréé une fois.
   - **C** : copie cohérente de `registre.db` (API de sauvegarde SQLite) dans un fichier horodaté `registre-avant-reprise-….db` du dossier de données, juste avant la reprise ; copie ratée = reprise refusée (409).
@@ -124,7 +135,7 @@ Dossier « Séjours passés, chambres et personnes » v0.2 et contrat d'échange
 
 ## 0.6.0 — 12 décembre 2026
 
-Dates en deux clics et deuxième invité sur la même page (demandes de Julien). **Jamais essayé sur la vraie installation.**
+Dates en deux clics et deuxième invité sur la même page (demandes du propriétaire). **Jamais essayé sur la vraie installation.**
 
 - **Calendrier des dates** (`Calendrier.svelte`, `occupation.js`) : on ouvre le champ Arrivée, on clique le jour
   d'arrivée puis le dernier jour, le calendrier se referme ; un clic avant l'arrivée la recommence. Deux mois sur un
@@ -147,7 +158,7 @@ Tranche invitation et porte-carte. **Jamais essayé sur la vraie installation.**
   partage du téléphone ou copie) et ce qui manque encore (jeton pas créé, wifi pas réglé…). Pour Home Assistant,
   `/ha/etat` donne l'invitation de chaque chambre avec les balises du wifi laissées telles quelles (HA les remplit).
 - **Lien d'accès** : `REGISTRE_LIEN_INVITE_BASE` + `/guest-mode/login?token=` + uid du jeton actif du séjour.
-- **Wifi** connu par la stack (`REGISTRE_WIFI_SSID`, `REGISTRE_WIFI_MDP`, `REGISTRE_WIFI_SECURITE`), choix de Julien
+- **Wifi** connu par la stack (`REGISTRE_WIFI_SSID`, `REGISTRE_WIFI_MDP`, `REGISTRE_WIFI_SECURITE`), choix du propriétaire
   du 11/12/2026 (l'avenant du 09/12 le laissait à HA).
 - **Porte-carte** : chevalet de chevet (A6 plié) sur une feuille A4 par séjour, face noire et or (maison, prénoms,
   chambre, dates, QR d'accès), face ivoire retournée pour le pli (QR du wifi, réseau, mot de passe, phrase de la
@@ -181,7 +192,7 @@ Tranche carnet (demande carnet 3.10 ou plus récent). **Jamais essayé sur la vr
   invités affichés, avec `statut` (« connu », « non_verifie » dès qu'un invité n'a pas de fiche ou n'a jamais été
   vérifié, « vide ») et `a_jour` (faux si carnet se tait : dernière valeur connue). **Jamais les plaisirs ni la note
   d'hôte.** Chaque invité porte sa personne d'Immich (`immich_id`).
-- carnet lu par ses adresses `/registre/…` au jeton commun (choix de Julien du 11/12/2026) ; réponses gardées
+- carnet lu par ses adresses `/registre/…` au jeton commun (choix du propriétaire du 11/12/2026) ; réponses gardées
   quelques minutes, une minute de pause après une panne pour ne pas ralentir Home Assistant.
 - Journal des écritures : « alimentation modifiée par <rôle> », jamais le contenu ni le nom.
 

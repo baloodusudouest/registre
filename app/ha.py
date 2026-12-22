@@ -11,7 +11,7 @@ note du coffre « Registre — sonde de Home Assistant ») :
 - jetons d'invité, création (même jeton non administrateur : suffisant) : ha_guest_mode.create_token (REST)
   avec custom_token = identifiant choisi par Registre, gardé tel quel comme uid ; « username » est le NOM
   AFFICHÉ d'un utilisateur existant de HA (sinon HTTP 400) ; un custom_token déjà pris répond aussi HTTP 400 ;
-- jetons d'invité, suppression (jeton REGISTRE_HA_TOKEN_ADMIN, administrateur, choix de Julien du 11/12/2026) :
+- jetons d'invité, suppression (jeton REGISTRE_HA_TOKEN_ADMIN, administrateur, choix du propriétaire du 11/12/2026) :
   ha_guest_mode/list_users (websocket) donne l'« id » entier de chaque jeton, ha_guest_mode/delete_token le
   supprime (id inconnu : result false). Les deux sont refusés à un utilisateur non administrateur. Sans jeton
   administrateur, les jetons restent « à supprimer » à la main dans l'onglet Guest ;

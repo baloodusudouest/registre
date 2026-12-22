@@ -127,7 +127,8 @@ def test_reglages_par_blocs_journal_etat_et_un_seul_enregistrer(navigateur, adre
         journal.locator("summary").first.click()                                                              # plus de 5 lignes : repliée au départ
         journal.get_by_text("Réglage modifié : Nom de la maison.").first.wait_for()
         assert not ISO.search(journal.inner_text()) and not VARIABLE.search(journal.inner_text())
-        # annuler : l'ancienne valeur revient (la valeur n'a pas changé depuis)
+        # annuler : l'ancienne valeur revient (la valeur n'a pas changé depuis). La maison de démonstration a déjà un nom :
+        # rien ne s'efface, un simple clic suffit (le cas vide, en appui maintenu, est dans test_charte.py)
         ligne = journal.locator("li").filter(has_text="Réglage modifié : Nom de la maison.").first
         ligne.get_by_role("button", name="Annuler", exact=True).click()
         journal.get_by_text("annulée").first.wait_for()
@@ -141,7 +142,7 @@ def test_reglages_par_blocs_journal_etat_et_un_seul_enregistrer(navigateur, adre
 
 @pytest.mark.parametrize("taille", TAILLE)
 def test_dates_communes_et_durees_en_nuits(navigateur, adresse, taille):  # noqa: F811
-    """Julien (20/12) : trois formats sur un même écran, et « 2 j » pour deux jours du 10 au 11 (donc 1 nuit)."""
+    """Le propriétaire (20/12) : trois formats sur un même écran, et « 2 j » pour deux jours du 10 au 11 (donc 1 nuit)."""
     ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
     try:
         for ecran, attendre in (("sejours", "Camille Ferrand"), ("chambres", "Camille Ferrand")):

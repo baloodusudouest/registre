@@ -42,6 +42,20 @@ def test_modifier_aliments_ecrit_chez_carnet(maitre, maison_essai):
     assert "kiwi" not in journal and "Alice" not in journal and "Alimentation modifiée par Maître d'essai (carnet)" in journal
 
 
+def test_un_foyer_se_lit_et_ne_se_modifie_pas(maitre, maison_essai):
+    """carnet 3.27 : l'alimentation d'un foyer est la réunion de ses membres ; la modifier est refusé (409)."""
+    fc = maison_essai["carnet"]
+    fc.foyers["p-foyer"] = ["p-alice", "p-bruno"]
+    s = maison_essai["registre"].creer("bleue", "2027-03-12", "2027-03-16",
+                                       [{"nom": "Alice & Bruno", "personne_id": "p-foyer"}], "maitre")
+    lu = maitre.get(f"/api/sejours/{s['id']}/aliments").json()["invites"][0]["aliments"]
+    assert lu["foyer"] is True and lu["allergies"] == ["arachide"]
+    r = maitre.post("/api/personnes/p-foyer/aliments", json={"ajouts": {"allergies": ["kiwi"]}})
+    assert r.status_code == 409 and "est un foyer" in r.json()["detail"]     # l'écran : « Non enregistré : » puis la phrase
+    journal = str(maitre.get("/api/journal").json())
+    assert "Alimentation non modifiée" in journal and "kiwi" not in journal
+
+
 def test_hote_peut_modifier_les_aliments(client, maison_essai):
     from tests.conftest import CODE
     assert client.post("/api/connexion", json={"mot_de_passe": CODE}).status_code == 200

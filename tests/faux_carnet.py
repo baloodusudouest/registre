@@ -20,6 +20,7 @@ class FauxCarnet:
         }
         self.alim = {"p-alice": {"allergies": ["arachide"], "intolerances": [], "non_aimes": ["céleri"],
                                  "plaisirs": ["chips au vinaigre"], "note": "café serré", "aucune": False}}
+        self.foyers: dict[str, list[str]] = {}         # carnet 3.27 : identifiant du foyer → ses membres
         self.appels: list[tuple] = []
         self.livres_or: dict[str, list[dict]] = {}      # 0.7.0 : id de séjour → mots rendus par carnet
         self.mots_sans_sejour: list[dict] = []
@@ -51,6 +52,11 @@ class FauxCarnet:
         return [] if self.panne else [{"personne_id": k, **v} for k, v in self.gens.items()]
 
     def _lire(self, pid):
+        if pid in self.foyers:                         # la réunion des membres, marquée « foyer » (carnet 3.27.1)
+            parts = [self.alim.get(m) or {} for m in self.foyers[pid]]
+            listes = {k: sorted({x for a in parts for x in a.get(k, [])}) for k in LISTES}
+            statut = "a_connaitre" if listes["allergies"] or listes["intolerances"] else "inconnu"
+            return _fiche({**listes, "statut": statut, "foyer": True})
         a = self.alim.get(pid)
         if a is None:
             return _fiche({"statut": "inconnu"})
@@ -62,13 +68,15 @@ class FauxCarnet:
             self._verifier("aliments", pid)
         except ErreurCarnet:
             return (self._dernier[pid], False) if pid in self._dernier else (None, False)
-        if pid not in self.gens:
+        if pid not in self.gens and pid not in self.foyers:
             return None, True
         self._dernier[pid] = self._lire(pid)
         return self._dernier[pid], True
 
     def modifier(self, pid, ajouts, retraits, confirme=False):
         self._verifier("modifier", pid)
+        if pid in self.foyers:
+            raise ErreurCarnet("Cette fiche est un foyer : modifie l'alimentation de la personne concernée.", statut=409)
         if pid not in self.gens:
             raise ErreurCarnet("Personne inconnue de carnet (identifiant maison).", statut=404)
         if any(retraits.get(k) for k in SANTE) and not confirme:

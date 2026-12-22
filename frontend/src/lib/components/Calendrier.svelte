@@ -143,7 +143,7 @@
                           {@const plein = complet(j)}
                           {@const bord = j === arrivee || j === finTrace}
                           <Button variant="ghost" data-jour={j} data-complet={plein ? 'oui' : null}
-                            aria-label={long(j) + (plein ? ', complet' : '')} aria-pressed={bord}
+                            aria-label={long(j) + (plein ? ', complet' : '')} aria-pressed={bord} data-selection="propre"
                             disabled={!possible(j) && !bord}
                             onmouseenter={() => (survol = j)} onmouseleave={() => (survol = '')}
                             onclick={() => choisir(j)}

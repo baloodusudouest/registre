@@ -4,11 +4,17 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
+> **0.14.0 (22 décembre 2026)** : rattrapage du socle 0.18.1 (boutons à bascule, Journal `maintenir`, heure de copie `maison.heure_copie`) ; détail dans `CHANGELOG.md`. Jamais essayé sur la vraie installation.
+>
+> **Fiches « Foyer » de carnet (3.27.0)** : un séjour noté avant peut garder dans `invites.personne_id` l'identifiant d'une fiche devenue un foyer. Pour repérer ces invités : les `personne_id` de la table `invites` absents de `GET /registre/personnes` chez carnet (qui ne rend plus les foyers ; une fiche retirée de carnet y manque aussi). Leur alimentation est la réunion des membres et sa modification est refusée (409). Depuis carnet 3.27.1 la réponse porte `foyer: true` : la fiche du séjour cache alors les champs d'ajout et de retrait.
+>
+> **Journal** : une ligne de réglages qui mêle une première saisie et une valeur modifiée s'annule entièrement par appui maintenu.
+>
 > **0.13.1 (20 décembre 2026)** : bouton du socle 0.17.3 (lien sans pourtour). Jamais essayé sur la vraie installation.
 >
 > **État (20/12/2026) — 0.13.0** : charte commune 0.17.0 (socle 0.17.1, comme Projectionniste 0.7.1 et Gazette 0.37.0). Menu À traiter / Séjours / Chambres / Personnes / Connexion / Réglages ; ouverture sur Séjours (`frontend/src/lib/config.js`, `docs/dossier.md`) ; À traiter en tuiles ; Réglages par blocs avec le Journal commun (`app/journal.py` signé, `app/ecritures.py` : phrases et reprise sans perte de l'ancienne table `journal_ecritures`, une clé par ligne) ; dates et nuits communes (`lib/dates.ts`, `lib/format.js`) ; photos ouvertes dans Immich (`/api/photos/<photo>/immich`, adresse lue dans l'annuaire de l'Anneau) ; même origine sur toute écriture ; `/api/etat`, `/api/changelog` ; suppressions en `BoutonMaintenu`. Tests : `tests/test_charte.py` (serveur), `tests/test_ecran_charte.py` (écran). CI : `tools/controle_boutons.py` et pyflakes sur `app/`. **Laissé** : « Reprise depuis Home Assistant » toujours dans Réglages (la fiche Home Assistant du socle n'a pas d'emplacement pour une action) ; « l'IA du PC » pour les textes d'invitation et de porte-carte (évolution à cadrer). Relu par Ultron (R1–R13) : `journal.db` dans la copie de nuit, nuits sur la fiche d'une personne, `/ha/etat` ne compte plus « version » et compte « donnees » (à reporter dans le coffre), l'Anneau écarte les tuiles hors badge, « Supprimé dans Home Assistant » refusé en lecture seule. **Jamais essayé sur la vraie installation** : l'ouverture d'une photo dans le vrai Immich (chemin `/photos/<identifiant>` supposé, identifiant de la photo tel que Sillage le relaie), l'annuaire réel de l'Anneau, la reprise de l'ancien historique sur la vraie base, l'affichage sur PC et iPhone réels.
 
-> **État (19/12/2026) — 0.12.0** : listes repliables (`Repliable` du socle 0.15.0, ouvertes jusqu'à 5 éléments, repliées au-delà, aucune mémoire) : voir `CHANGELOG.md` pour la liste des listes. Laissées telles quelles : navigation et onglets, grille de tuiles de À traiter, listes principales d'un écran (Séjours passés, résultats de la recherche d'un invité, Personnes, tableau des chambres hors lignes), grille de photos, pastilles d'alimentation (jamais repliées : allergies visibles), listes déjà dans un bloc dédié du guide d'un service, champs de saisie des invités. Tests : `tests/test_listes_repliables.py`. À décider avec Julien : replier aussi les listes principales (Séjours passés, Personnes, recherche) ? Jamais essayé sur la vraie installation : l'affichage sur PC et iPhone réels.
+> **État (19/12/2026) — 0.12.0** : listes repliables (`Repliable` du socle 0.15.0, ouvertes jusqu'à 5 éléments, repliées au-delà, aucune mémoire) : voir `CHANGELOG.md` pour la liste des listes. Laissées telles quelles : navigation et onglets, grille de tuiles de À traiter, listes principales d'un écran (Séjours passés, résultats de la recherche d'un invité, Personnes, tableau des chambres hors lignes), grille de photos, pastilles d'alimentation (jamais repliées : allergies visibles), listes déjà dans un bloc dédié du guide d'un service, champs de saisie des invités. Tests : `tests/test_listes_repliables.py`. À décider avec le propriétaire : replier aussi les listes principales (Séjours passés, Personnes, recherche) ? Jamais essayé sur la vraie installation : l'affichage sur PC et iPhone réels.
 
 > **État (17/12/2026) — 0.11.0** : fiche Personne = reprise de tous ses séjours avec livre d'or (tous les mots du séjour, lecture seule) et 6 photos par séjour, résumé en tête (`GET /api/annuaire/souvenirs`, bloc « 0.11.0 » de `main.py` ; `lib/components/ReprisePersonne.svelte` ; `?onglet=souvenirs` dans `Fiche.svelte`). 4 séjours lus en même temps, coupe-circuit par source sur un lot tout en panne. « Jours » = départ − arrivée + 1, comme `periodeCourte`. Tests : `tests/test_souvenirs_personne.py`. Jamais essayé sur la vraie installation (en particulier : durée de la première lecture d'une personne à 20 séjours ou plus, avec le vrai carnet et le vrai Sillage).
 
@@ -59,7 +65,7 @@ accents ni casse) ; les vraies routes `/registre/…` de Gazette, Sillage et car
 2. ~~Gazette et Sillage~~ (0.4.0 ; Gazette 0.33, Sillage 0.28, carnet 3.11).
 3. ~~Accès~~ (0.5.0 : invitation, porte-carte chevalet).
 4. ~~Reprise au premier démarrage~~ : remplacée par la reprise de TOUS les séjours (0.7.0, lancée à la main). Reste :
-   comparaison du miroir chaque nuit (02:30) ; jetons déjà présents (sans l'uid de Registre) à rattacher par `list_users`
+   comparaison du miroir chaque nuit (heure à choisir : pas 02:30, réservée à la copie de nuit de l'Anneau) ; jetons déjà présents (sans l'uid de Registre) à rattacher par `list_users`
    (jeton administrateur) : voir la décision A (adoption ou « Jetons à rattacher »).
 5. **Bascule de HA** (paquet `registre.yaml`, paquets réécrits, cartes) et Bac à sable.
 
@@ -70,7 +76,7 @@ accents ni casse) ; les vraies routes `/registre/…` de Gazette, Sillage et car
 - Calendrier : `occupation.js` doit rester d'accord avec `sejours.lit_libre` / `_occupe` (départ inclus, un lit sur
   toute la période). S'ils divergent, le serveur refuse quand même : jamais d'écrasement.
 
-- Décisions de Julien du 12/12/2026 : (A) arrivée ET départ passés = séjour « repris » (annoncé à Gazette, Sillage et
+- Décisions du propriétaire du 12/12/2026 : (A) arrivée ET départ passés = séjour « repris » (annoncé à Gazette, Sillage et
   carnet seulement) ; en cours ou à venir = séjour NORMAL (`repris = 0`), annoncé à tous, évènement d'origine rattaché et
   réutilisé par l'abonné calendrier (repéré par `ha_uid`, jamais recopié) ; jetons : adoption d'un jeton existant avec
   le jeton administrateur, sinon rien de créé et tuile « Jetons à rattacher » ; (B) annuler ou déplacer un séjour issu

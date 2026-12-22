@@ -217,6 +217,24 @@ def test_fiche_alimentation_lue_et_modifiee(navigateur, adresse, taille):
         ctx.close()
 
 
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_fiche_d_un_foyer_sans_champs_de_saisie(navigateur, adresse, taille):
+    from app import main
+    carnet = main.ETAT["carnet"]
+    carnet.foyers["p1"] = ["p1", "p2"]
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        page.get_by_role("link", name="Camille Ferrand").first.click()
+        bloc = page.locator("[data-aliments='p1']")
+        bloc.get_by_text("Cette fiche est un foyer : modifie l'alimentation de chaque personne dans carnet.").wait_for()
+        bloc.get_by_text("fruits à coque", exact=True).wait_for()
+        assert bloc.locator("input").count() == 0 and bloc.get_by_role("button").count() == 0
+        _controler(page, erreurs, f"{taille}-fiche-aliments-foyer")
+    finally:
+        carnet.foyers.clear()
+        ctx.close()
+
+
 def test_nouveau_sejour_relie_a_carnet(navigateur, adresse):
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "pc", None)
     try:

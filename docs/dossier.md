@@ -25,4 +25,4 @@ Un clic sur une photo d'un séjour ouvre cette photo dans Immich (nouvel onglet)
 
 ## Hors périmètre de cette version
 
-« L'IA du PC » pour proposer des phrases de porte-carte et un message d'invitation : demande de Julien du 20/12/2026, non faite (nouvelle fiche de Connexion, appel direct à l'IA du PC, une dépendance de plus) ; à cadrer comme évolution.
+« L'IA du PC » pour proposer des phrases de porte-carte et un message d'invitation : demande du propriétaire du 20/12/2026, non faite (nouvelle fiche de Connexion, appel direct à l'IA du PC, une dépendance de plus) ; à cadrer comme évolution.

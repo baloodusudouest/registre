@@ -1,5 +1,5 @@
 <script>
-  // Nouveau séjour, sur une seule page (0.6.0, choix de Julien) : chambre, dates en deux clics dans le calendrier,
+  // Nouveau séjour, sur une seule page (0.6.0, choix du propriétaire) : chambre, dates en deux clics dans le calendrier,
   // premier invité, puis « + Ajouter un invité » (chambre de 2 lits ou plus) : mêmes dates par défaut, ou
   // « À d'autres dates » avec son propre calendrier → un séjour sur l'autre lit.
   // Refus si la chambre n'a pas de lit libre (jamais d'écrasement) : le message de Registre s'affiche tel quel.

@@ -52,7 +52,6 @@ ASSET = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CLE_JOURNAL = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 TYPES_IMAGE = ("image/jpeg", "image/webp", "image/png", "image/avif", "image/gif")
 journal = logging.getLogger("registre")
-HEURE_COPIE = "02:40"           # copie de nuit de registre.db (hors de maison.HEURES_COPIE, qui ne connaît pas Registre)
 HEURE_NUIT = (0, 1)             # passage de nuit : 00:01 heure de Paris
 TOUR_ANNONCES_S = 30
 
@@ -64,7 +63,7 @@ REGLAGES_DEFAUTS: dict = {
 REGLAGES_VARIABLES: dict = {}
 # Aucun réglage secret dans Registre : le wifi, les jetons et les codes sont des variables de la stack, jamais des réglages.
 REGLAGES_SECRETS: tuple[str, ...] = ()
-# Les noms que lit Julien (écran Réglages, Journal) : une seule table, rendue par GET /api/reglages dans `noms`
+# Les noms que lit le propriétaire (écran Réglages, Journal) : une seule table, rendue par GET /api/reglages dans `noms`
 REGLAGES_LIBELLES = {"maison": "Nom de la maison", "invitation": "Message d'invitation",
                      "phrases": "Phrases du porte-carte"}
 EXCLUS_SAUVEGARDE: tuple[str, ...] = ()
@@ -296,7 +295,8 @@ async def cycle(app: FastAPI):
     if not ETAT.get("sans_boucles"):
         taches += [asyncio.create_task(_boucle_annonces()), asyncio.create_task(_boucle_nuit()),
                    asyncio.create_task(maison.planifier_copie(APPLI, bases_a_copier(),
-                                                              ETAT["cfg"].data / "copies", HEURE_COPIE))]
+                                                              ETAT["cfg"].data / "copies",
+                                                              maison.heure_copie(APPLI)))]
     yield
     for t in taches:
         t.cancel()
@@ -365,7 +365,7 @@ def auteur(request: Request) -> str:
 
 
 def nom_auteur(code: str) -> str:
-    """Le nom que lit Julien (jamais « maitre » ni « hote ») : celui des variables de la stack."""
+    """Le nom que lit le propriétaire (jamais « maitre » ni « hote ») : celui des variables de la stack."""
     cfg = ETAT.get("cfg")
     if cfg is not None and code == "maitre":
         return cfg.nom_maitre
@@ -393,14 +393,14 @@ async def _refus(_: Request, exc: Refus):
 # Une ligne par chose faite, en phrase du quotidien ; le texte technique va dans le « Détail » replié.
 
 def _noter(quoi: str, phrase: str, origine: str = "ecran", service: str | None = None, avant: dict | None = None,
-           apres: dict | None = None, annulable: bool = False, detail: str | None = None):
+           apres: dict | None = None, annulable: bool = False, detail: str | None = None, maintenir: bool = False):
     """Écrit au Journal ; rend le numéro de la ligne (None si le Journal est absent ou en panne : une panne du Journal
     n'empêche jamais le geste, il est déjà fait)."""
     j = ETAT.get("journal")
     if j is None:
         return None
     try:
-        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail)
+        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail, maintenir=maintenir)
     except Exception as exc:                                       # noqa: BLE001
         journal.warning("geste fait, mais non noté au Journal (%s)", maison.message_erreur(exc))
         return None
@@ -419,7 +419,9 @@ def _noter_reglages(avant: dict, apres: dict, debut: str = "Réglage modifié") 
     if ordinaires:
         noms = ", ".join(_libelle_reglage(k) for k in ordinaires)
         _noter("reglage", f"{debut} : {noms}.", "ecran", avant={k: avant.get(k) for k in ordinaires},
-               apres={k: apres[k] for k in ordinaires}, annulable=True)
+               apres={k: apres[k] for k in ordinaires}, annulable=True,
+               # annuler une première saisie efface le texte tapé : appui maintenu
+               maintenir=any(avant.get(k) in (None, "", [], {}) for k in ordinaires))
     if secrets:
         noms = ", ".join(_libelle_reglage(k) for k in secrets)
         _noter("reglage-secret", f"{debut} : {noms}.", "ecran")
@@ -1554,7 +1556,7 @@ def api_invitation(sejour_id: str):
 
 @app.get("/api/sejours/{sejour_id}/porte-carte.pdf")
 def api_porte_carte(sejour_id: str):
-    """Le chevalet de chevet du séjour, une feuille A4 (choix de Julien du 11/12/2026)."""
+    """Le chevalet de chevet du séjour, une feuille A4 (choix du propriétaire du 11/12/2026)."""
     s = ETAT["registre"].sejour(sejour_id)
     cfg = ETAT["cfg"]
     uid = _jeton_actif(sejour_id)

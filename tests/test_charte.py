@@ -263,3 +263,11 @@ def test_aucune_valeur_secrete_dans_une_reponse_get(maison_essai, monkeypatch):
         c.post("/api/connexion", json={"mot_de_passe": MDP})
         texte = c.get(f"/api/sejours/{s['id']}/invitation").json()["texte"]
         assert secrets["wifi"] in texte and secrets["ha"] not in texte and secrets["mdp"] not in texte
+
+
+def test_annuler_une_premiere_saisie_de_reglage_demande_un_appui_maintenu(maitre):
+    assert maitre.get("/api/reglages").json()["reglages"]["phrases"] == []
+    maitre.put("/api/reglages", json={"phrases": ["bleue=Dormez bien."]})
+    assert _lignes(maitre)[0]["maintenir"] is True                       # annuler effacerait la phrase tapée
+    maitre.put("/api/reglages", json={"phrases": ["bleue=Bonne nuit."]})
+    assert not _lignes(maitre)[0].get("maintenir")                       # l'ancienne phrase reviendrait

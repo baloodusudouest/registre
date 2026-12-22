@@ -12,7 +12,7 @@ Pour chaque chambre qui a un calendrier (une chambre après l'autre, journal des
 5. clé unique (calendrier, uid, début) : relancer ne crée jamais de doublon, même après un plantage ;
 6. marqueur registre:<id> sur l'évènement d'origine (ha.poser_marqueur) ; un échec du marqueur n'arrête rien.
 
-Décisions de Julien du 12/12/2026 :
+Décisions du propriétaire du 12/12/2026 :
 - arrivée ET départ passés : séjour « repris » (terminé ; annoncé à Gazette, Sillage et carnet seulement, ni calendrier
   ni jetons) ; en cours ou à venir : séjour NORMAL (repris = 0), annoncé à tous, l'évènement d'origine rattaché (uid +
   marqueur) et réutilisé par l'abonné calendrier ; ses jetons : adoption du jeton existant, sinon « Jetons à rattacher » ;

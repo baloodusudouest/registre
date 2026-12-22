@@ -1,4 +1,4 @@
-"""Invitation et porte-carte d'un séjour (avenant du 09/12/2026, points 6 et 7 ; choix de Julien du 11/12/2026).
+"""Invitation et porte-carte d'un séjour (avenant du 09/12/2026, points 6 et 7 ; choix du propriétaire du 11/12/2026).
 
 - Modèle d'invitation commun (Réglages), balises {prenoms} {maison} {chambre} {dates} {lien_acces} {wifi_ssid}
   {wifi_mdp} ; Registre connaît le wifi par la stack (REGISTRE_WIFI_SSID, REGISTRE_WIFI_MDP), jamais écrit ailleurs.

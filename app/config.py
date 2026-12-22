@@ -12,7 +12,7 @@ Variables d'installation seulement (les réglages d'usage vivent dans l'appli, �
   (vide = jetons « à supprimer » à la main dans l'onglet Guest) ;
 - REGISTRE_GAZETTE_URL, REGISTRE_SILLAGE_URL, REGISTRE_CARNET_URL : facultatives (défaut : annuaire de l'Anneau) ;
 - REGISTRE_WIFI_SSID, REGISTRE_WIFI_MDP, REGISTRE_WIFI_SECURITE (« WPA » par défaut, ou « ouvert ») : le wifi de la
-  maison, pour l'invitation et le porte-carte (choix de Julien du 11/12/2026) ; jamais écrit ailleurs que dans la stack ;
+  maison, pour l'invitation et le porte-carte (choix du propriétaire du 11/12/2026) ; jamais écrit ailleurs que dans la stack ;
 - REGISTRE_LIEN_INVITE_BASE : début du lien d'accès invité (adresse de Home Assistant sur le wifi de la maison) ;
 - REGISTRE_DATA (défaut /data), REGISTRE_PORT (défaut 8090).
 """

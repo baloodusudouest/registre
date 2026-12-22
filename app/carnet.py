@@ -1,6 +1,6 @@
 """Client de carnet : personnes proposées dans « Nouveau séjour » et alimentation des invités (carnet ≥ 3.10).
 
-Adresses de carnet ouvertes par le jeton commun (MAISON_JETON), choix de Julien du 11/12/2026 :
+Adresses de carnet ouvertes par le jeton commun (MAISON_JETON), choix du propriétaire du 11/12/2026 :
 - GET  /registre/personnes                → {personnes: [{personne_id, nom, prenom, immich_id}]}
 - GET  /registre/aliments?personne_id=…   → {allergies, intolerances, non_aimes, plaisirs, note, aucune, statut, …}
 - POST /registre/aliments/modifier        → même réponse ; corps {operation, personne_id, ajouts, retraits, confirme}
@@ -193,7 +193,7 @@ def _fiche(rep) -> dict:
     rep = rep if isinstance(rep, dict) else {}
     return {**{k: [str(x) for x in rep.get(k) or []] for k in LISTES}, "note": str(rep.get("note") or ""),
             "aucune": bool(rep.get("aucune")), "statut": str(rep.get("statut") or "inconnu"),
-            "verifiee_le": rep.get("verifiee_le")}
+            "verifiee_le": rep.get("verifiee_le"), "foyer": bool(rep.get("foyer"))}   # carnet ≥ 3.27.1
 
 
 def nettoyer_listes(valeur) -> dict:

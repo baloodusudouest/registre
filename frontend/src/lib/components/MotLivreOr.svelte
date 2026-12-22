@@ -166,7 +166,7 @@
           {#each propositions as p (p.id)}
             <li>
               <Button variant="ghost" class={['h-auto w-full min-w-0 flex-col items-start gap-0.5 px-2 py-2 text-left whitespace-normal', choix?.id === p.id && 'bg-accent']}
-                aria-pressed={choix?.id === p.id} onclick={() => (choix = p)} data-proposition>
+                aria-pressed={choix?.id === p.id} data-selection="propre" onclick={() => (choix = p)} data-proposition>
                 <span class="break-words font-medium">{p.invites.join(' & ') || 'Séjour'}</span>
                 <span class="text-petit text-muted-foreground">{p.chambre_nom} · {periode(p.arrivee, p.depart)}{p.raison ? ' · ' + p.raison : ''}</span>
               </Button>
