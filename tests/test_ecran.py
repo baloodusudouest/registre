@@ -845,3 +845,58 @@ def test_a_traiter_ouvert_sur_une_tuile_par_l_anneau(navigateur, adresse, taille
         _controler(page, erreurs, f"{taille}-a-traiter-tuile")
     finally:
         ctx.close()
+
+
+# ---------------------------------------------------------------- 0.15.0 : soirées de Douze points
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_soirees_frise_listes_fiche_et_calendrier(navigateur, adresse, taille):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        ce_soir = page.locator("[data-ligne-soirees] a[aria-label*='Demi-finale de démonstration']")
+        ce_soir.wait_for()
+        assert ce_soir.get_attribute("href") == "/api/soirees/3/ouvrir" and ce_soir.get_attribute("target") == "_blank"
+        page.evaluate("document.querySelectorAll('details[data-repliable]').forEach((d) => { d.open = true })")
+        ligne = page.locator("a[data-soiree='3']")
+        ligne.get_by_text("Camille, Nora, Théo").wait_for()
+        assert "3 invités" in ligne.inner_text() and "Camille (Chambre bleue)" in ligne.locator("[data-dorment]").inner_text()
+        assert page.locator("a[data-soiree='1']").count() == 0                       # passée : dans l'autre onglet
+        _controler(page, erreurs, f"{taille}-soirees-a-venir")
+        page.get_by_role("tab", name="Passés").click()
+        passee = page.locator("[data-passes] a[data-soiree='1']")
+        passee.wait_for()
+        _controler(page, erreurs, f"{taille}-soirees-passees")
+        page.locator("[data-passes]").get_by_label("Chambre").select_option("verte")
+        passee.wait_for(state="detached")                                           # une soirée n'a pas de chambre
+        # la fiche du séjour en cours
+        page.goto(adresse + "/#/sejours")
+        page.reload()
+        page.locator("[data-frise] a.bande", has_text="Camille").first.click()
+        page.get_by_role("heading", name="Soirée pendant ce séjour").wait_for()
+        _controler(page, erreurs, f"{taille}-soirees-fiche")
+        # le calendrier d'un nouveau séjour
+        page.goto(adresse + "/#/nouveau")
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
+        page.get_by_label("Arrivée", exact=True).click()
+        _cliquer_jour(page, _jour(3))
+        page.locator(f"[data-jour='{_jour(4)}'][data-soiree='oui']").first.wait_for(state="attached")
+        _controler(page, erreurs, f"{taille}-soirees-calendrier")
+        _cliquer_jour(page, _jour(4))
+        page.get_by_text("Soirée pendant ces dates : Finale de démonstration").wait_for()
+        _controler(page, erreurs, f"{taille}-soirees-nouveau")
+    finally:
+        ctx.close()
+
+
+def test_soirees_en_panne_les_sejours_restent(navigateur, adresse):
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.route("**/api/soirees", lambda r: r.fulfill(
+            json={"soirees": [], "relie": True, "erreur": "Douze points injoignable (URLError)", "a_jour": False}))
+        page.reload()
+        page.locator("[data-mot-soirees]").get_by_text("Soirées non affichées : Douze points injoignable").wait_for()
+        assert page.locator("[data-ligne-soirees]").count() == 0
+        page.get_by_role("link", name="Camille Ferrand").first.wait_for()
+        _controler(page, erreurs, "iphone-soirees-panne")
+    finally:
+        ctx.close()

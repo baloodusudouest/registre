@@ -1,5 +1,15 @@
 # Journal des versions — Registre
 
+## 0.15.0 — 28 décembre 2026 (les soirées Douze points, pour information)
+- **Demande du propriétaire** : une soirée Douze points s'inscrit dans Registre dès qu'elle a une date, et y reste une fois passée. C'est une information : elle ne prend aucun lit, n'est annoncée à aucun service et n'est pas gardée dans la base de Registre.
+- **Séjours** : une ligne « Soirée » en tête de la frise, seulement s'il y en a une dans les deux semaines ; une ligne à sa date dans « En cours et à venir » et dans « Passés » (sauf quand une chambre est choisie), avec l'heure, le nombre d'invités, leurs prénoms et ceux qui dorment à la maison cette nuit-là.
+- **Fiche d'un séjour** : « Soirée pendant ce séjour ». **Nouveau séjour** et « Modifier les dates » : un point sous le jour dans le calendrier, et un rappel sous les dates choisies.
+- Toucher une soirée l'ouvre dans Douze points (nouvel onglet).
+- « Dorment à la maison » se fonde sur la fiche carnet de l'invité, jamais sur son prénom : un invité tapé à la main dans Douze points ou dans Registre n'y figure pas.
+- Une soirée supprimée ou déplacée dans Douze points l'est ici en une minute. Une soirée test ou sans date n'apparaît jamais. Si Douze points ne répond pas, les séjours s'affichent normalement et une ligne le dit.
+- Connexion : fiche « Douze points ». Demande Douze points 1.57.0. Variable facultative `REGISTRE_DOUZE_POINTS_URL` (sinon l'annuaire de l'Anneau) : rien à changer dans la stack.
+- Jamais essayé sur la vraie installation.
+
 ## 0.14.0 — 22 décembre 2026 (rattrapage du socle 0.18.1)
 - Socle 0.18.1 recopié (`maison.py`, `journal.py`, les trois fichiers de `lib/services/`, `ui/button`, `BoutonMaintenu`, `Journal`, `Repliable`, `Rail`) ; aucune adaptation propre n'existait dans ces fichiers. 
 - Boutons à bascule à la règle commune ; les jours du calendrier, les séjours proposés pour un mot et les tuiles d'À traiter gardent leur style (`data-selection="propre"`).

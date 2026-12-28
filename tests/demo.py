@@ -56,13 +56,22 @@ def preparer(dossier: Path) -> None:
                "p2": {"allergies": [], "intolerances": [], "non_aimes": [], "plaisirs": [], "note": "",
                       "aucune": True}}
     ha = FauxHA()
-    main.assembler(cfg, ha=ha, abonnes_applis=applis, carnet=fc)
+    douze = FauxAbonne("douze-points")
+    main.assembler(cfg, ha=ha, abonnes_applis=applis, carnet=fc, douze_points=douze)
     main.ETAT["abonnes"]["jetons"].dormir = lambda s: None
     reg = main.ETAT["registre"]
     if reg.liste():
         return
     a = dates.aujourdhui()
     j = lambda n: (a + timedelta(days=n)).isoformat()      # noqa: E731
+    # 0.15.0 : trois soirées inventées de Douze points (ce soir, à venir, passée)
+    douze.pages["/externe/calendrier"] = {"soirees": [
+        {"id": 3, "nom": "Demi-finale de démonstration", "date": j(0), "heure": "21:00", "etat": "brouillon", "invites": [
+            {"prenom": "Camille", "personne_id": "p1"}, {"prenom": "Nora", "personne_id": "p5"},
+            {"prenom": "Théo", "personne_id": "p7"}]},
+        {"id": 4, "nom": "Finale de démonstration", "date": j(4), "heure": "", "etat": "brouillon", "invites": []},
+        {"id": 1, "nom": "Première soirée de démonstration", "date": j(-58), "heure": "20:30", "etat": "archivee",
+         "invites": [{"prenom": "Nora", "personne_id": "p5"}]}]}
     s1 = reg.creer("bleue", j(-2), j(1), [{"nom": "Camille Ferrand", "personne_id": "p1"}], "maitre")
     reg.creer("bleue", j(-2), j(1), [{"nom": "Hugo Ferrand", "personne_id": "p2"}], "maitre")
     reg.noter_arrivee(s1["id"], "carte_ha")

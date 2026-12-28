@@ -15,7 +15,9 @@ Routes
   maître seulement : DELETE /api/livre-or/{cle} (le livre d'or reste chez carnet ≥ 3.14.0) ;
 - 0.13.0 (charte commune 0.17.0, socle 0.17.1) : /api/etat (dossier de données, écriture), /api/changelog (bas du rail),
   /api/journal… (le Journal commun, maître seulement : les anciennes « Écritures chez les services » y sont reprises),
-  /api/photos/{asset}/immich (une photo s'ouvre dans Immich), même origine exigée sur toute écriture de /api/.
+  /api/photos/{asset}/immich (une photo s'ouvre dans Immich), même origine exigée sur toute écriture de /api/ ;
+- 0.15.0 (session) : /api/soirees (soirées de Douze points, pour information : rien n'est gardé ni annoncé) et
+  /api/soirees/{id}/ouvrir (la soirée s'ouvre dans Douze points).
 """
 from __future__ import annotations
 
@@ -43,6 +45,7 @@ from .lectures import Cache, Miniatures
 from .config import APPLI, Config, charger
 from .ha import HomeAssistant
 from .sejours import Refus, Registre
+from .soirees import Soirees
 
 ETAT: dict = {}
 PUBLIQUES = ("/api/connexion", "/api/session")
@@ -113,7 +116,7 @@ def _page_sillage(chambre: str) -> str:
     return l["chemin"] if l else ""
 
 
-def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=None) -> None:
+def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=None, douze_points=None) -> None:
     """Construit tout l'état de l'appli. Les tests passent un faux HA et de faux abonnés."""
     cfg.data.mkdir(parents=True, exist_ok=True)
     base = Base(cfg.data / "registre.db")
@@ -134,7 +137,7 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=No
     annuaire = maison.Annuaire() if (abonnes_applis is None or carnet is None) else None
 
     def adresse(var: str, nom: str):
-        return lambda: var or annuaire.adresse(nom)
+        return lambda: var or (annuaire.adresse(nom) if annuaire is not None else "")
 
     if carnet is None:
         carnet = Carnet(adresse(cfg.carnet_url, "carnet"), maison.jeton_a_envoyer)
@@ -145,6 +148,9 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=No
                         apres=_noter_page_sillage),
             AbonneAppli("carnet", "carnet", adresse(cfg.carnet_url, "carnet"), maison.jeton_a_envoyer),
         ]
+    if douze_points is None:             # 0.15.0 : lu seulement, jamais dans la liste des abonnés (rien ne lui est annoncé)
+        douze_points = AbonneAppli("douze-points", "Douze points", adresse(cfg.douze_points_url, "Douze points"),
+                                   maison.jeton_a_envoyer)
     abonnes = [AbonneCalendrier(ha, chambres, base), AbonneJetons(ha, chambres, base, horloge=horloge),
                *abonnes_applis]
     annonces = Annonces(base, abonnes, lecture_seule=lambda: cfg.lecture_seule)
@@ -155,7 +161,7 @@ def assembler(cfg: Config, ha=None, abonnes_applis=None, horloge=None, carnet=No
     ETAT["annuaire"] = annuaire
     ETAT.update(reprise=reprise_mod.Reprise(base, registre, chambres, ha, carnet, lecture_seule=lambda: cfg.lecture_seule,
                                           dossier=cfg.data),
-                lectures=Cache(), miniatures=Miniatures(),
+                lectures=Cache(), miniatures=Miniatures(), soirees=Soirees(douze_points, base, chambres),
                 cfg=cfg, base=base, chambres=chambres, ha=ha, carnet=carnet, annonces=annonces, registre=registre,
                 abonnes={a.nom: a for a in abonnes},
                 sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
@@ -566,6 +572,11 @@ def _declarer_services() -> None:
                            "supprimer : maître seulement), envoyé à carnet qui l'enregistre ; Registre ne garde rien "
                            "(carnet 3.14.0).", regle=lambda: "carnet" in ETAT and ETAT["carnet"].relie(),
                      reglage="MAISON_JETON", essai=essai_livre_or)
+    SERVICES.ajouter("douze-points", "Douze points", genre="maison", cible="douze-points",
+                     lit="Les soirées datées, à venir et passées (nom, date, heure, prénoms des invités), montrées dans "
+                         "Séjours pour information (Douze points 1.57.0).",
+                     ecrit="Rien.", regle=lambda: "soirees" in ETAT and ETAT["soirees"].relie(),
+                     reglage="MAISON_JETON", essai=lambda: ETAT["soirees"].essai())
 
 
 _declarer_services()
@@ -1142,6 +1153,26 @@ def api_photo_dans_immich(request: Request, asset_id: str):
     if not adresse:
         raise HTTPException(404, "L'adresse d'Immich n'est pas connue de Registre : la photo ne peut pas s'y ouvrir.")
     return RedirectResponse(f"{adresse.rstrip('/')}/photos/{asset_id}", status_code=302)
+
+
+# ---- 0.15.0 : les soirées de Douze points, pour information (jamais un séjour, aucun lit pris, aucune annonce)
+
+@app.get("/api/soirees")
+def api_soirees():
+    return {"aujourdhui": ETAT["registre"].aujourdhui().isoformat(), **ETAT["soirees"].lire()}
+
+
+@app.get("/api/soirees/{soiree_id}/ouvrir")
+def api_soiree_ouvrir(request: Request, soiree_id: int):
+    """Un clic sur une soirée l'ouvre dans Douze points (nouvel onglet) : adresse privée si la page vient du réseau privé,
+    comme pour Immich et Sillage ; elle ne figure que dans cette redirection."""
+    adresse = ""
+    if ETAT.get("annuaire") is not None:
+        adresse = ETAT["annuaire"].adresse("Douze points", prive=maison.est_prive(request.url.hostname or ""))
+    adresse = adresse or ETAT["cfg"].douze_points_url or ""
+    if not adresse:
+        raise HTTPException(404, "L'adresse de Douze points n'est pas connue de Registre.")
+    return RedirectResponse(f"{adresse.rstrip('/')}/#/soiree/{soiree_id}", status_code=302)
 
 
 # ---- 0.11.0 : souvenirs de tous les séjours d'une personne (fiche Personne)

@@ -12,9 +12,11 @@
   import ChoixPersonne from '$lib/components/ChoixPersonne.svelte'
   import Calendrier from '$lib/components/Calendrier.svelte'
   import { litsOccupes } from '$lib/occupation.js'
+  import { lireSoirees } from '$lib/soirees.js'
 
   let chambres = $state([])
   let sejours = $state([])
+  let soirees = $state([])         // soirées de Douze points, signalées dans le calendrier (0.15.0)
   let aujourdhui = $state('')
   let chambre = $state('')
   let arrivee = $state('')
@@ -37,6 +39,7 @@
   const champ = 'h-10 rounded-lg border border-input bg-transparent px-3 text-courant'
 
   onMount(async () => {
+    lireSoirees().then((r) => (soirees = r.soirees))
     try {
       const r = await api.get('/api/sejours')
       chambres = r.chambres
@@ -114,7 +117,7 @@
       </select>
     </label>
 
-    <Calendrier bind:arrivee bind:depart {lits} min={aujourdhui} id="dates" />
+    <Calendrier bind:arrivee bind:depart {lits} min={aujourdhui} id="dates" {soirees} />
 
     <ChoixPersonne bind:invite={inv1} {personnes} libelle="Premier invité" requis id="1" />
 
@@ -128,7 +131,7 @@
           <input type="checkbox" bind:checked={autresDates} onchange={autres} /> À d'autres dates
         </label>
         {#if autresDates}
-          <Calendrier bind:arrivee={arrivee2} bind:depart={depart2} lits={lits2} min={aujourdhui} id="dates2"
+          <Calendrier bind:arrivee={arrivee2} bind:depart={depart2} lits={lits2} min={aujourdhui} id="dates2" {soirees}
             libelleArrivee="Arrivée du deuxième invité" libelleDepart="Son dernier jour" />
         {:else}
           <p class="text-petit text-muted-foreground">Mêmes dates que {inv1.nom.trim() || 'le premier invité'}, sur l'autre lit.</p>

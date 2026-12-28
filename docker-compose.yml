@@ -27,5 +27,6 @@ services:
       - REGISTRE_WIFI_MDP=${REGISTRE_WIFI_MDP:-}
       - REGISTRE_WIFI_SECURITE=${REGISTRE_WIFI_SECURITE:-WPA}   # « WPA » ou « ouvert »
       # - REGISTRE_GAZETTE_URL=…                           # facultatif : sinon l'annuaire de l'Anneau
+      # - REGISTRE_DOUZE_POINTS_URL=…                      # facultatif, de même (soirées montrées pour information)
     volumes:
       - ${REGISTRE_DATA_DIR}:/data          # registre.db, chambres.json (posé à la main), copies de nuit

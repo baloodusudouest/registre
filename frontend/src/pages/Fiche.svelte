@@ -18,6 +18,8 @@
   import Souvenirs from '$lib/components/Souvenirs.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import { litsOccupes } from '$lib/occupation.js'
+  import { lireSoirees, soireesPendant } from '$lib/soirees.js'
+  import LigneSoiree from '$lib/components/LigneSoiree.svelte'
 
   let { id, session, onchange = () => {} } = $props()
 
@@ -42,6 +44,9 @@
   let motif = $state('')
   let apercu = $state(null)              // {avant, apres, inchange, conflit} : lu au serveur, rien n'est écrit
   let rattache = $state(null)            // 0.7.0 : {rang, invite} : invité repris en cours de rattachement à carnet
+
+  let soirees = $state([])               // 0.15.0 : soirées de Douze points
+  const soireesDuSejour = $derived(s && s.etat !== 'annule' ? soireesPendant(soirees, s.arrivee, s.depart) : [])
 
   const fini = $derived(s && (s.etat === 'annule' || s.etat === 'termine'))
   const corrigeable = $derived(s && s.repris && s.etat === 'termine')
@@ -211,7 +216,10 @@
     }
   }
 
-  onMount(lire)
+  onMount(() => {
+    lire()
+    lireSoirees().then((r) => (soirees = r.soirees))
+  })
 </script>
 
 <a href="#/sejours" class="mb-4 inline-flex items-center gap-1.5 text-secondaire text-muted-foreground hover:text-foreground">
@@ -258,7 +266,7 @@
       {#if mode === 'dates'}
         <form class="mt-4 flex flex-col gap-3" onsubmit={enregistrerDates}>
           <Calendrier bind:arrivee bind:depart lits={occupation.lits} min={occupation.aujourdhui}
-            arriveeFixe={s.etat === 'en_cours'} id="dates-fiche" />
+            arriveeFixe={s.etat === 'en_cours'} id="dates-fiche" {soirees} />
           {#if s.etat === 'en_cours'}<p class="text-petit text-muted-foreground">Séjour commencé : seul le dernier jour change.</p>{/if}
           <div class="flex gap-2">
             <Button type="submit" disabled={attente || !arrivee || !depart} attente={!datesModifiees}>Enregistrer les dates</Button>
@@ -352,6 +360,16 @@
         {#if session.lecture_seule}<p class="mt-2 text-petit text-muted-foreground">Mode lecture seule : pas de marque « test ».</p>{/if}
       </div>
     </section>
+
+    <!-- Soirée de Douze points pendant le séjour (0.15.0) : pour information -->
+    {#if soireesDuSejour.length}
+      <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-soiree">
+        <h2 id="b-soiree" class="mb-3 font-medium">Soirée pendant ce séjour</h2>
+        <ul class="-mx-4 divide-y">
+          {#each soireesDuSejour as x (x.id)}<li><LigneSoiree soiree={x} /></li>{/each}
+        </ul>
+      </section>
+    {/if}
 
     <!-- Invités -->
     <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-invites">

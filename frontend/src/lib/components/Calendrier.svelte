@@ -10,6 +10,7 @@
   import { periode } from '$lib/format.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { dateCourte } from '$lib/dates.ts'
+  import { quandSoiree, soireesPendant } from '$lib/soirees.js'
 
   let {
     arrivee = $bindable(''),
@@ -20,6 +21,7 @@
     libelleArrivee = 'Arrivée',
     libelleDepart = 'Départ (dernier jour)',
     id = 'dates',
+    soirees = [],                      // 0.15.0 : soirées de Douze points (un point sous le jour, pour information)
   } = $props()
 
   let ouvert = $state(false)
@@ -54,6 +56,9 @@
     while (cases.length % 7) cases.push('')
     return Array.from({ length: cases.length / 7 }, (_, i) => cases.slice(i * 7, i * 7 + 7))
   }
+
+  const soireesDu = (j) => soirees.filter((x) => x.date === j)
+  const pendant = $derived(arrivee && depart ? soireesPendant(soirees, arrivee, depart) : [])
 
   const complet = (j) => !lits.some((l) => libreSur(l, j, j))
   const arrivable = (j) => !arriveeFixe && (!min || j >= min) && !complet(j)
@@ -142,17 +147,19 @@
                         {#if j}
                           {@const plein = complet(j)}
                           {@const bord = j === arrivee || j === finTrace}
+                          {@const soir = soireesDu(j)}
                           <Button variant="ghost" data-jour={j} data-complet={plein ? 'oui' : null}
-                            aria-label={long(j) + (plein ? ', complet' : '')} aria-pressed={bord} data-selection="propre"
+                            aria-label={long(j) + (plein ? ', complet' : '') + soir.map((x) => `, soirée : ${x.nom}`).join('')}
+                            data-soiree={soir.length ? 'oui' : null} title={soir.map((x) => x.nom).join(', ') || null} aria-pressed={bord} data-selection="propre"
                             disabled={!possible(j) && !bord}
                             onmouseenter={() => (survol = j)} onmouseleave={() => (survol = '')}
                             onclick={() => choisir(j)}
-                            class={['size-9 border-transparent px-0 tabular-nums',
+                            class={['relative size-9 border-transparent px-0 tabular-nums',
                               bord ? 'bg-primary font-medium text-primary-foreground hover:bg-primary'
                                 : dans(j) ? 'bg-primary/25 rounded-md' : '',
                               plein && !bord ? 'text-muted-foreground line-through' : '',
                               !possible(j) && !bord ? 'cursor-not-allowed opacity-35' : ''].join(' ')}>
-                            {Number(j.slice(8))}</Button>
+                            {Number(j.slice(8))}{#if soir.length}<span class="absolute bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-current" aria-hidden="true"></span>{/if}</Button>
                         {/if}
                       </td>
                     {/each}
@@ -163,11 +170,14 @@
           </div>
         {/each}
       </div>
-      <p class="mt-2 text-petit text-muted-foreground">Jours barrés : chambre complète. Échap pour fermer.</p>
+      <p class="mt-2 text-petit text-muted-foreground">Jours barrés : chambre complète.{#if soirees.length}{' '}Un point : une soirée Douze points.{/if} Échap pour fermer.</p>
     </div>
   {/if}
 
   {#if arrivee && depart && !ouvert}
     <p class="text-petit text-muted-foreground">{periode(arrivee, depart)}</p>
+    {#each pendant as x (x.id)}
+      <p class="text-petit text-app-texte" data-soiree-pendant>Soirée pendant ces dates : {x.nom}, {quandSoiree(x)}.</p>
+    {/each}
   {/if}
 </div>

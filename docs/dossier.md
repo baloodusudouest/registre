@@ -23,6 +23,10 @@ Format commun (`lib/dates.ts`) : « 10 déc. 2026 ». Un séjour se compte en **
 
 Un clic sur une photo d'un séjour ouvre cette photo dans Immich (nouvel onglet) : `GET /api/photos/<identifiant>/immich` redirige vers l'adresse d'Immich lue dans l'annuaire de l'Anneau (réseau local ou privé selon d'où l'on vient). Sans adresse connue, la route le dit en une phrase.
 
+## Soirées de Douze points (0.15.0)
+
+Pour information seulement : une soirée n'est pas un séjour, ne prend aucun lit et n'est ni gardée ni annoncée. Elle apparaît dans la frise et les listes de Séjours, dans la fiche d'un séjour qui la couvre et dans le calendrier des dates. La toucher l'ouvre dans Douze points (nouvel onglet).
+
 ## Hors périmètre de cette version
 
 « L'IA du PC » pour proposer des phrases de porte-carte et un message d'invitation : demande du propriétaire du 20/12/2026, non faite (nouvelle fiche de Connexion, appel direct à l'IA du PC, une dépendance de plus) ; à cadrer comme évolution.
