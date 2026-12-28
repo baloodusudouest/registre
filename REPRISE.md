@@ -4,6 +4,8 @@
 Les décisions et le dossier complet sont dans le coffre de la maison (note de Registre) et dans le projet Claude
 (`registre-dossier.md`, `registre-conseil.md`, `registre-avenant-2026-12-09.md`), pas ici (dépôt public).
 
+> **0.16.0 (28 décembre 2026)** : `GET /externe/presents` (jeton commun) pour Comptoir ≥ 0.28.0 : personnes en séjour aujourd'hui, jour du départ compris ; `tests/test_presents.py`. Jamais essayé sur la vraie installation.
+>
 > **0.15.0 (28 décembre 2026)** : les soirées de Douze points, pour information. `app/soirees.py` (`Soirees` : lecture de `GET /externe/calendrier` de Douze points ≥ 1.57.0, cache d'une minute, **rien en base, aucune annonce**, pas dans `ETAT["abonnes"]`), routes `/api/soirees` et `/api/soirees/{id}/ouvrir` dans `main.py`. Écran : `lib/soirees.js`, `LigneSoiree.svelte`, `Sejours.svelte` (ligne de frise, deux listes), `Fiche.svelte`, `Nouveau.svelte`, `Calendrier.svelte` (`soirees`). « Dorment à la maison » : même `personne_id`, arrivée ≤ jour < départ, ni annulé ni test. Tests : `tests/test_soirees.py`, fin de `tests/test_ecran.py`. **Jamais essayé sur la vraie installation** : la lecture du vrai Douze points, l'adresse prise dans l'annuaire de l'Anneau, les vrais identifiants de carnet des deux côtés. Les tests d'écran ont un échec intermittent (délai de 30 s sur un écran pas encore chargé), déjà présent en 0.14.0.
 >
 > **0.14.0 (22 décembre 2026)** : rattrapage du socle 0.18.1 (boutons à bascule, Journal `maintenir`, heure de copie `maison.heure_copie`) ; détail dans `CHANGELOG.md`. Jamais essayé sur la vraie installation.

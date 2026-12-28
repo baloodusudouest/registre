@@ -1,5 +1,10 @@
 # Journal des versions — Registre
 
+## 0.16.0 — 28 décembre 2026 (qui est à la maison, pour Comptoir)
+- **Demande du propriétaire** : à l'ouverture d'une soirée, Comptoir propose les personnes présentes.
+- Nouvelle lecture `GET /externe/presents` (jeton commun ; sans lui, porte fermée) : nom et identifiant de carnet des personnes en séjour aujourd'hui, jour du départ compris. Ni chambre, ni dates ; jamais un séjour annulé, terminé ou test.
+- Rien ne change à l'écran. Jamais essayé sur la vraie installation.
+
 ## 0.15.0 — 28 décembre 2026 (les soirées Douze points, pour information)
 - **Demande du propriétaire** : une soirée Douze points s'inscrit dans Registre dès qu'elle a une date, et y reste une fois passée. C'est une information : elle ne prend aucun lit, n'est annoncée à aucun service et n'est pas gardée dans la base de Registre.
 - **Séjours** : une ligne « Soirée » en tête de la frise, seulement s'il y en a une dans les deux semaines ; une ligne à sa date dans « En cours et à venir » et dans « Passés » (sauf quand une chambre est choisie), avec l'heure, le nombre d'invités, leurs prénoms et ceux qui dorment à la maison cette nuit-là.

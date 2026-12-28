@@ -250,7 +250,7 @@ def test_aucune_valeur_secrete_dans_une_reponse_get(maison_essai, monkeypatch):
             # chaque porte avec SON jeton : /ha/… le jeton de Home Assistant, /externe/… le jeton commun de la maison
             jeton = JETON_HA if chemin.startswith("/ha/") else secrets["commun"] if chemin.startswith("/externe") else ""
             r = c.get(chemin, headers={"Authorization": f"Bearer {jeton}"} if jeton else {})
-            if chemin in ("/ha/etat", "/externe/sauvegarde"):
+            if chemin in ("/ha/etat", "/externe/sauvegarde", "/externe/presents"):
                 assert r.status_code == 200, f"{chemin} doit répondre avec son jeton ({r.status_code})"
             lues += 1
             corps = r.text + str(dict(r.headers))

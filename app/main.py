@@ -1861,6 +1861,22 @@ def externe_sauvegarde(request: Request):
     return maison.sauvegarde(APPLI, __version__, ETAT["reglages"].publics(), exclus=EXCLUS_SAUVEGARDE)
 
 
+@app.get("/externe/presents")
+def externe_presents(request: Request):
+    """0.16.0, pour Comptoir : qui est à la maison aujourd'hui, jour du départ compris (jeton commun). Le nom et l'identifiant
+    de carnet, rien d'autre : ni chambre, ni dates. Séjours annulés, terminés à la main et « test » écartés."""
+    acceptes = maison.jetons()
+    if not acceptes:
+        raise HTTPException(404, "Not Found")
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
+        raise HTTPException(401, "Jeton commun manquant ou invalide.")
+    jour = ETAT["registre"].aujourdhui().isoformat()
+    lignes = ETAT["base"].lignes(
+        "SELECT DISTINCT i.personne_id, i.nom FROM invites i JOIN sejours s ON s.id = i.sejour_id "
+        "WHERE s.etat IN ('reserve', 'en_cours') AND s.test = 0 AND s.arrivee <= ? AND s.depart >= ? ORDER BY i.nom", (jour, jour))
+    return {"jour": jour, "presents": [{"personne_id": x["personne_id"], "nom": x["nom"]} for x in lignes]}
+
+
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
