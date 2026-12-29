@@ -1,5 +1,16 @@
 # Journal des versions — Registre
 
+## 0.17.0 — 29 décembre 2026 (« Modifier » : dates, chambre et nom ensemble)
+- **Demande du propriétaire** : dans la fiche d'un séjour, « Modifier les dates » devient « **Modifier** » : chambre, dates et invités (personne de carnet ou nom libre), enregistrés d'un seul coup ou pas du tout. « Modifier les invités » est retiré.
+- **Changer de chambre** : Registre prend le premier lit libre ; une chambre prise à ces dates est signalée avant d'enregistrer, et refusée par le serveur. Permis pendant le séjour (l'arrivée, elle, ne bouge plus), avec un avertissement : l'accès de l'ancienne chambre est remplacé, l'invitation et le porte-carte sont à redonner.
+- **Home Assistant suit** : évènement créé dans le calendrier de la nouvelle chambre puis retiré de l'ancienne ; nouveau jeton d'accès puis ancien supprimé (sans jeton administrateur : « Jetons à supprimer »). Un évènement d'origine repris de Home Assistant garde sa description et son lieu ; une série répétée n'est jamais touchée (« Évènement HA à corriger à la main »).
+- Changer les invités d'un séjour issu d'un évènement de Home Assistant met aussi à jour le titre de cet évènement (il gardait l'ancien nom).
+- La page Sillage de la chambre quittée est relue.
+- **Gazette 0.39.1 ou plus** : avant, un changement de chambre y supprimait le numéro de La Récidive de l'invité.
+- `POST /api/sejours/{id}/modifier` ; base en version 5 (chambre de chaque jeton, remplie toute seule) : une image plus ancienne refuse ensuite cette base.
+- Le choix de la chambre a un nom fixe pour les lecteurs d'écran.
+- Jamais essayé sur la vraie installation.
+
 ## 0.16.0 — 28 décembre 2026 (qui est à la maison, pour Comptoir)
 - **Demande du propriétaire** : à l'ouverture d'une soirée, Comptoir propose les personnes présentes.
 - Nouvelle lecture `GET /externe/presents` (jeton commun ; sans lui, porte fermée) : nom et identifiant de carnet des personnes en séjour aujourd'hui, jour du départ compris. Ni chambre, ni dates ; jamais un séjour annulé, terminé ou test.

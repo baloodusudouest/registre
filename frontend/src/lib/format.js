@@ -50,7 +50,7 @@ export const ETATS = { reserve: 'Réservé', en_cours: 'En cours', termine: 'Ter
 export const QUOI = {
   cree: 'Séjour créé', dates_modifiees: 'Dates modifiées', raccourci: 'Séjour raccourci', annule: 'Séjour annulé',
   termine: 'Séjour terminé', en_cours: 'Arrivée du jour', arrivee: 'Arrivée notée', album: "Lien d'album",
-  invites_modifies: 'Invités modifiés', test: 'Marqué comme test', test_retire: 'Marque « test » retirée',
+  invites_modifies: 'Invités modifiés', chambre_changee: 'Chambre changée', modifie: 'Séjour modifié', test: 'Marqué comme test', test_retire: 'Marque « test » retirée',
   invite_rattache: 'Invité relié à carnet', dates_corrigees: 'Dates corrigées', n_a_pas_eu_lieu: "N'a pas eu lieu",
 }
 export const noms = (s) => s.invites.map((i) => i.nom).join(' & ')

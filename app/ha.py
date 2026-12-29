@@ -95,11 +95,13 @@ class HomeAssistant:
             raise ErreurHA(f"websocket injoignable ({exc.__class__.__name__})") from exc
 
     # ------------------------------------------------------------------ calendrier
-    def creer_evenement(self, calendrier: str, titre: str, description: str, arrivee: date, depart: date) -> None:
-        self._rest("POST", "/api/services/calendar/create_event", {
-            "entity_id": calendrier, "summary": titre, "description": description,
-            "start_date": arrivee.isoformat(), "end_date": dates.fin_exclusive(depart).isoformat(),
-        })
+    def creer_evenement(self, calendrier: str, titre: str, description: str, arrivee: date, depart: date,
+                        location: str = "") -> None:
+        corps = {"entity_id": calendrier, "summary": titre, "description": description,
+                 "start_date": arrivee.isoformat(), "end_date": dates.fin_exclusive(depart).isoformat()}
+        if location:
+            corps["location"] = location
+        self._rest("POST", "/api/services/calendar/create_event", corps)
 
     def evenements(self, calendrier: str, debut: date, fin: date) -> list[dict]:
         rep = self._rest("GET", f"/api/calendars/{calendrier}",

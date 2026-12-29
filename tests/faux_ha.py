@@ -43,12 +43,14 @@ class FauxHA:
             raise ErreurHA("Home Assistant injoignable (faux)")
 
     # calendrier ------------------------------------------------------------
-    def creer_evenement(self, calendrier, titre, description, arrivee: date, depart: date):
+    def creer_evenement(self, calendrier, titre, description, arrivee: date, depart: date, location=""):
         self._verifier("creer_evenement", calendrier)
         uid = f"uid-{next(self._n)}"
         self.calendriers.setdefault(calendrier, {})[uid] = {
             "uid": uid, "summary": titre, "description": description,
             "start": {"date": arrivee.isoformat()}, "end": {"date": dates.fin_exclusive(depart).isoformat()}}
+        if location:
+            self.calendriers[calendrier][uid]["location"] = location
 
     def evenements(self, calendrier, debut: date, fin: date):
         self._verifier("evenements", calendrier)

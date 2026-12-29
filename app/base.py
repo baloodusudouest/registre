@@ -134,6 +134,11 @@ MIGRATIONS = [
         maj_le TEXT NOT NULL
     );
     """,
+    # 5 — 0.17.0 : la chambre ouverte par chaque jeton (un séjour peut changer de chambre ; jusqu'ici, jamais)
+    """
+    ALTER TABLE jetons ADD COLUMN chambre TEXT NOT NULL DEFAULT '';
+    UPDATE jetons SET chambre = COALESCE((SELECT chambre FROM sejours WHERE sejours.id = jetons.sejour_id), '');
+    """,
 ]
 
 

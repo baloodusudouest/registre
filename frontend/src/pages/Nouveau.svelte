@@ -112,7 +112,7 @@
   <form class="flex flex-col gap-4" onsubmit={creer}>
     <p class="text-secondaire text-muted-foreground">La chambre, les dates et les invités.</p>
     <label class="flex flex-col gap-1 text-secondaire">Chambre
-      <select bind:value={chambre} onchange={changerChambre} class={champ} required disabled={!!cree}>
+      <select bind:value={chambre} aria-label="Chambre" onchange={changerChambre} class={champ} required disabled={!!cree}>
         {#each chambres as c}<option value={c.cle}>{c.nom} ({c.lits} lit{c.lits > 1 ? 's' : ''})</option>{/each}
       </select>
     </label>

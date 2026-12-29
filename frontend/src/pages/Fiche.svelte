@@ -17,7 +17,7 @@
   import Attente from '$lib/components/Attente.svelte'
   import Souvenirs from '$lib/components/Souvenirs.svelte'
   import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
-  import { litsOccupes } from '$lib/occupation.js'
+  import { litsOccupes, libreSur } from '$lib/occupation.js'
   import { lireSoirees, soireesPendant } from '$lib/soirees.js'
   import LigneSoiree from '$lib/components/LigneSoiree.svelte'
 
@@ -27,7 +27,7 @@
   let erreur = $state('')
   let message = $state('')
   let attente = $state(false)
-  let mode = $state('')                 // '', 'dates', 'invites', 'annuler', 'terminer', 'album'
+  let mode = $state('')                 // '', 'modifier', 'terminer', 'corriger', 'album'
   let arrivee = $state('')
   let depart = $state('')
   let invites = $state([])
@@ -37,7 +37,8 @@
   let gazette = $state(null)             // {invites: [{nom, journal, etat, pdf}], erreur} lu chez Gazette
   let invit = $state(null)               // {texte, manque} : invitation prête à partager
   let copie = $state('')
-  let occupation = $state({ lits: [[]], aujourdhui: '' })   // lit du séjour, sans lui, pour le calendrier (0.6.0)
+  let chambre = $state('')               // 0.17.0 : « Modifier » : chambre, dates et invités d'un coup
+  let maison = $state({ sejours: [], chambres: [], aujourdhui: '' })   // pour le calendrier et le choix de la chambre
   // 0.7.0 : 'sejour' | 'souvenirs' ; 0.11.0 : « #/sejour/<id>?onglet=souvenirs » (fiche Personne) ouvre les Souvenirs
   let onglet = $state(new URLSearchParams(location.hash.split('?')[1] || '').get('onglet') === 'souvenirs' ? 'souvenirs' : 'sejour')
   let action = $state('dates')           // 0.7.1 : 'dates' | 'pas_lieu' (boîte « Corriger » d'un séjour repris)
@@ -110,12 +111,13 @@
   }
 
   function ouvrir(m) {
-    if (m === 'dates') lireOccupation()
-    if (m === 'invites' && !personnes.length) {
+    if (m === 'modifier') lireMaison()
+    if (m === 'modifier' && !personnes.length) {
       api.get('/api/personnes').then((r) => (personnes = r.personnes)).catch(() => {})
     }
     message = ''
     mode = m
+    chambre = s.chambre
     arrivee = s.arrivee
     depart = s.depart
     invites = s.invites.map((i) => ({ ...i }))
@@ -124,8 +126,8 @@
 
   // « Enregistrer » attend une modification (pourtour seul) tant que rien n'a changé
   const nomsInvites = (l) => JSON.stringify(l.filter((i) => i.nom.trim()).map((i) => [i.nom.trim(), i.personne_id || '']))
-  const datesModifiees = $derived(arrivee !== s.arrivee || depart !== s.depart)
-  const invitesModifies = $derived(nomsInvites(invites) !== nomsInvites(s.invites))
+  const modifie = $derived(arrivee !== s.arrivee || depart !== s.depart || chambre !== s.chambre
+    || nomsInvites(invites) !== nomsInvites(s.invites))
   const albumModifie = $derived((album || '') !== (s.album || ''))
 
   let jetonApercu = 0
@@ -159,15 +161,18 @@
     faire('corriger-dates', { arrivee, depart }, 'Dates corrigées.')
   }
 
-  async function lireOccupation() {
+  async function lireMaison() {
     try {
-      const r = await api.get('/api/sejours')
-      const ch = r.chambres.find((c) => c.cle === s.chambre)
-      occupation = { lits: litsOccupes(r.sejours, s.chambre, ch?.lits ?? s.lit, { sauf: s.id, lit: s.lit }), aujourdhui: r.aujourdhui }
+      maison = await api.get('/api/sejours')
     } catch {
-      occupation = { lits: [[]], aujourdhui: '' }      // le serveur vérifie de toute façon à l'enregistrement
+      maison = { sejours: [], chambres: [], aujourdhui: '' }      // le serveur vérifie de toute façon à l'enregistrement
     }
   }
+  // Même chambre : le lit du séjour (il n'en change pas) ; autre chambre : tous ses lits
+  const chambreChoisie = $derived(maison.chambres.find((c) => c.cle === chambre))
+  const litsChoisis = $derived(!s ? [[]] : litsOccupes(maison.sejours, chambre, chambreChoisie?.lits ?? s.lit,
+    { sauf: s.id, lit: chambre === s.chambre ? s.lit : 0 }))
+  const chambrePrise = $derived(!!arrivee && !!depart && !litsChoisis.some((l) => libreSur(l, arrivee, depart)))
 
   async function faire(chemin, corps, reussite) {
     attente = true
@@ -177,20 +182,21 @@
       mode = ''
       message = reussite
       onchange()
-      if (chemin === 'invites') lireAliments()
+      if (chemin === 'modifier') {
+        lireAliments()
+        lireInvitation()
+        lireGazette()
+      }
     } catch (err) {
       message = err.message
     }
     attente = false
   }
 
-  const enregistrerDates = (e) => {
+  const enregistrer = (e) => {
     e.preventDefault()
-    faire('dates', { arrivee, depart, version: s.version }, 'Dates enregistrées.')
-  }
-  const enregistrerInvites = (e) => {
-    e.preventDefault()
-    faire('invites', { invites: invites.filter((i) => i.nom.trim()) }, 'Invités enregistrés.')
+    faire('modifier', { arrivee, depart, chambre, version: s.version,
+      invites: invites.filter((i) => i.nom.trim()).map((i) => ({ nom: i.nom, personne_id: i.personne_id })) }, 'Séjour modifié.')
   }
   const enregistrerAlbum = (e) => {
     e.preventDefault()
@@ -263,13 +269,36 @@
         <p class="mt-1 text-secondaire text-muted-foreground">Arrivés dans la chambre le {dateHeure(s.arrivee_detectee)}.</p>
       {/if}
 
-      {#if mode === 'dates'}
-        <form class="mt-4 flex flex-col gap-3" onsubmit={enregistrerDates}>
-          <Calendrier bind:arrivee bind:depart lits={occupation.lits} min={occupation.aujourdhui}
+      {#if mode === 'modifier'}
+        <form class="mt-4 flex flex-col gap-3" onsubmit={enregistrer} data-modifier>
+          <label class="flex flex-col gap-1 text-secondaire">Chambre
+            <select bind:value={chambre} aria-label="Chambre" class="h-10 rounded-lg border border-input bg-transparent px-3 text-courant">
+              {#each maison.chambres.length ? maison.chambres : [{ cle: s.chambre, nom: s.chambre_nom }] as c (c.cle)}
+                <option value={c.cle}>{c.nom}</option>
+              {/each}
+            </select>
+          </label>
+          <Calendrier bind:arrivee bind:depart lits={litsChoisis} min={maison.aujourdhui}
             arriveeFixe={s.etat === 'en_cours'} id="dates-fiche" {soirees} />
-          {#if s.etat === 'en_cours'}<p class="text-petit text-muted-foreground">Séjour commencé : seul le dernier jour change.</p>{/if}
+          {#if s.etat === 'en_cours'}<p class="text-petit text-muted-foreground">Séjour commencé : l'arrivée ne change plus.</p>{/if}
+          {#if chambrePrise}<p class="text-secondaire text-destructive" role="alert">
+            {chambreChoisie?.nom ?? s.chambre_nom} n'est pas libre à ces dates.</p>{/if}
+          {#each invites as _, i}
+            <ChoixPersonne bind:invite={invites[i]} {personnes} libelle={invites.length > 1 ? `Invité ${i + 1}` : 'Invité'} id={String(i)} />
+          {/each}
+          {#if invites.length > 1}<p class="text-petit text-muted-foreground">Un nom vidé retire l'invité.</p>{/if}
+          {#if invites.length < 4}
+            <Button type="button" variant="ghost" class="self-start" onclick={() => (invites = [...invites, { nom: '', personne_id: '' }])}>
+              Ajouter un invité</Button>
+          {/if}
+          {#if s.etat === 'en_cours' && chambre !== s.chambre}
+            <p class="rounded-lg border p-3 text-secondaire" role="status" data-avis-acces>Le séjour a commencé : l'accès de
+              {s.chambre_nom} sera remplacé par celui de {chambreChoisie?.nom}. Redonne l'invitation et réimprime le porte-carte,
+              l'ancien QR ne marchera plus.</p>
+          {/if}
           <div class="flex gap-2">
-            <Button type="submit" disabled={attente || !arrivee || !depart} attente={!datesModifiees}>Enregistrer les dates</Button>
+            <Button type="submit" disabled={attente || !arrivee || !depart || chambrePrise || !invites.some((i) => i.nom.trim())}
+              attente={!modifie}>Enregistrer</Button>
             <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
           </div>
         </form>
@@ -331,7 +360,7 @@
         </div>
       {:else if !fini}
         <div class="mt-4 flex flex-wrap gap-2">
-          <Button onclick={() => ouvrir('dates')}>Modifier les dates</Button>
+          <Button onclick={() => ouvrir('modifier')}>Modifier</Button>
           {#if s.etat === 'en_cours' && !s.arrivee_detectee}
             <Button variant="outline" disabled={attente} onclick={() => faire('arrivee', {}, 'Arrivée notée.')}>Noter l'arrivée</Button>
           {/if}
@@ -374,57 +403,38 @@
     <!-- Invités -->
     <section class="rounded-2xl border bg-card p-5" aria-labelledby="b-invites">
       <h2 id="b-invites" class="mb-3 font-medium">Invités</h2>
-      {#if mode === 'invites'}
-        <form class="flex flex-col gap-3" onsubmit={enregistrerInvites}>
-          {#each invites as inv, i}
-            <ChoixPersonne bind:invite={invites[i]} {personnes} libelle={`Invité ${i + 1}`} id={String(i)} />
-          {/each}
-          {#if invites.length < 4}
-            <Button type="button" variant="ghost" class="self-start" onclick={() => (invites = [...invites, { nom: '', personne_id: '' }])}>
-              Ajouter un invité</Button>
-          {/if}
-          <div class="flex gap-2">
-            <Button type="submit" disabled={attente} attente={!invitesModifies}>Enregistrer les invités</Button>
-            <Button type="button" variant="ghost" onclick={() => (mode = '')}>Laisser</Button>
-          </div>
-        </form>
-      {:else}
-        <ul class="flex flex-col gap-4">
-          {#each s.invites as inv, i}
-            <li>
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="font-medium">{inv.nom}</span>
-                <span class="text-petit text-muted-foreground">
-                  {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
-                </span>
-              </div>
-              {#if !inv.personne_id && s.cree_par === 'reprise'}
-                {#if rattache?.rang === i + 1}
-                  <div class="mt-2 flex flex-col gap-2" data-rattacher>
-                    <ChoixPersonne bind:invite={rattache.invite} {personnes} libelle="Personne de carnet" id={'r' + i} />
-                    <div class="flex gap-2">
-                      <Button size="sm" disabled={attente || !rattache.invite.personne_id || session.lecture_seule} onclick={rattacher}>Relier</Button>
-                      <Button size="sm" variant="ghost" onclick={() => (rattache = null)}>Laisser</Button>
-                    </div>
+      <ul class="flex flex-col gap-4">
+        {#each s.invites as inv, i}
+          <li>
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="font-medium">{inv.nom}</span>
+              <span class="text-petit text-muted-foreground">
+                {#if s.habitues.includes(inv.personne_id)}Habitué{:else if !inv.personne_id}Pas encore relié à carnet{/if}
+              </span>
+            </div>
+            {#if !inv.personne_id && s.cree_par === 'reprise'}
+              {#if rattache?.rang === i + 1}
+                <div class="mt-2 flex flex-col gap-2" data-rattacher>
+                  <ChoixPersonne bind:invite={rattache.invite} {personnes} libelle="Personne de carnet" id={'r' + i} />
+                  <div class="flex gap-2">
+                    <Button size="sm" disabled={attente || !rattache.invite.personne_id || session.lecture_seule} onclick={rattacher}>Relier</Button>
+                    <Button size="sm" variant="ghost" onclick={() => (rattache = null)}>Laisser</Button>
                   </div>
-                {:else}
-                  <Button variant="link" class="px-0" onclick={() => ouvrirRattacher(inv, i)}>Relier à carnet</Button>
-                {/if}
+                </div>
+              {:else}
+                <Button variant="link" class="px-0" onclick={() => ouvrirRattacher(inv, i)}>Relier à carnet</Button>
               {/if}
-              {#if alimentation === null}
-                <p class="mt-1 text-petit text-muted-foreground">Lecture de l'alimentation…</p>
-              {:else if alimentation[i]}
-                {#key alimentation[i]}
-                  <Aliments invite={alimentation[i]} modifiable={!fini} />
-                {/key}
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if !fini}
-          <Button class="mt-4" variant="outline" onclick={() => ouvrir('invites')}>Modifier les invités</Button>
-        {/if}
-      {/if}
+            {/if}
+            {#if alimentation === null}
+              <p class="mt-1 text-petit text-muted-foreground">Lecture de l'alimentation…</p>
+            {:else if alimentation[i]}
+              {#key alimentation[i]}
+                <Aliments invite={alimentation[i]} modifiable={!fini} />
+              {/key}
+            {/if}
+          </li>
+        {/each}
+      </ul>
     </section>
 
     <!-- Accès -->

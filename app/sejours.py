@@ -162,20 +162,22 @@ class Registre:
         return "en_cours" if arrivee <= auj else "reserve"
 
     def _changer(self, cx, s: dict, quoi: str, champs: dict, auteur: str, calendrier: bool = False,
-                 motif: str = "") -> dict:
+                 motif: str = "", invites: tuple[list, list] | None = None) -> dict:
         """Applique `champs` au séjour, version + 1, historique, annonces : tout dans la transaction `cx`.
         `calendrier` (0.7.1) : un séjour repris est aussi annoncé au calendrier, pour que l'évènement d'origine suive ;
-        `motif` : texte libre gardé dans l'historique seulement."""
+        `motif` : texte libre gardé dans l'historique seulement ; `invites` (0.17.0) : (avant, après), déjà écrits."""
         if auteur not in AUTEURS:
             raise ValueError(f"auteur inconnu : {auteur}")
         avant = {k: s[k] for k in champs}
         version = s["version"] + 1
-        sets = ", ".join(f"{k} = ?" for k in champs)
-        cx.execute(f"UPDATE sejours SET {sets}, version = ?, maj_le = ? WHERE id = ?",
+        sets = "".join(f"{k} = ?, " for k in champs)
+        cx.execute(f"UPDATE sejours SET {sets}version = ?, maj_le = ? WHERE id = ?",
                    (*champs.values(), version, _iso_maintenant(), s["id"]))
+        apres = {**champs, "motif": motif} if motif else dict(champs)
+        if invites:
+            avant["invites"], apres["invites"] = invites
         cx.execute("INSERT INTO historique (sejour_id, quand, quoi, avant, apres, auteur) VALUES (?, ?, ?, ?, ?, ?)",
-                   (s["id"], _iso_maintenant(), quoi, en_json(avant),
-                    en_json({**champs, "motif": motif} if motif else champs), auteur))
+                   (s["id"], _iso_maintenant(), quoi, en_json(avant), en_json(apres), auteur))
         if self.annonces:
             if calendrier:
                 self.annonces.signaler(s["id"], version, calendrier=True)
@@ -221,10 +223,14 @@ class Registre:
                 self.annonces.signaler(sid, 1)
             return self.sejour(sid)
 
-    def modifier_dates(self, sejour_id: str, auteur: str, arrivee=None, depart=None,
-                       version_attendue: int | None = None) -> dict:
-        """Déplacer ou allonger (quoi = dates_modifiees), ou raccourcir (quoi = raccourci : même arrivée,
-        départ plus tôt). L'identifiant ne change jamais."""
+    def modifier(self, sejour_id: str, auteur: str, arrivee=None, depart=None, chambre: str | None = None,
+                 invites=None, version_attendue: int | None = None) -> dict:
+        """0.17.0 : dates, chambre et invités en un seul geste : une version, une ligne d'historique, une annonce, ou
+        rien du tout si un seul des changements est refusé. Ce qui n'est pas donné ne bouge pas ; l'identifiant non plus.
+        Changer de chambre : premier lit libre de la nouvelle (permis pendant le séjour, le jeton d'accès change) ;
+        sans changer de chambre, le lit reste. Historique : dates_modifiees, raccourci (même arrivée, départ plus tôt),
+        chambre_changee, invites_modifies, ou « modifie » quand plusieurs changent à la fois."""
+        propres = nettoyer_invites(invites) if invites is not None else None
         with self.base.transaction() as cx:
             s = self._ligne(sejour_id)
             if s["etat"] in ETATS_FINIS:
@@ -238,44 +244,49 @@ class Registre:
                 dates.verifier(a, d)
             except ValueError as exc:
                 raise Refus(f"Dates impossibles : {exc}.", 400) from exc
-            if (a, d) == (ancienne_a, ancienne_d):
-                return self.sejour(sejour_id)
-            if s["etat"] == "en_cours" and a != ancienne_a:
-                raise Refus("Le séjour a commencé : son arrivée ne bouge plus (raccourcir ou allonger le départ).")
-            if d < self.aujourdhui() and s["etat"] == "en_cours":
-                raise Refus("Départ dans le passé : utiliser « Séjour terminé ».")
-            if self._occupe(s["chambre"], s["lit"], a, d, sauf=sejour_id):
+            chambre = chambre or s["chambre"]
+            champs, quoi = {}, []
+            if (a, d) != (ancienne_a, ancienne_d):
+                if s["etat"] == "en_cours" and a != ancienne_a:
+                    raise Refus("Le séjour a commencé : son arrivée ne bouge plus (raccourcir ou allonger le départ).")
+                if d < self.aujourdhui() and s["etat"] == "en_cours":
+                    raise Refus("Départ dans le passé : utiliser « Séjour terminé ».")
+                champs.update(arrivee=a.isoformat(), depart=d.isoformat())
+                quoi.append("raccourci" if a == ancienne_a and d < ancienne_d else "dates_modifiees")
+                nouvel_etat = self._etat_du_jour(a, d)
+                if nouvel_etat != s["etat"]:
+                    champs["etat"] = nouvel_etat
+            if chambre != s["chambre"]:
+                ch = self._verifier_chambre_lit(chambre, None)
+                lit = self.lit_libre(chambre, a, d)
+                if lit is None:
+                    raise Refus(f"La chambre {ch.nom} n'est pas libre du {dates.court(a)} au {dates.court(d)}.")
+                champs.update(chambre=chambre, lit=lit)
+                quoi.append("chambre_changee")
+            elif quoi and self._occupe(chambre, s["lit"], a, d, sauf=sejour_id):
                 raise Refus("Ces dates prennent celles d'un autre séjour sur le même lit.")
-            quoi = "raccourci" if a == ancienne_a and d < ancienne_d else "dates_modifiees"
-            champs = {"arrivee": a.isoformat(), "depart": d.isoformat()}
-            nouvel_etat = self._etat_du_jour(a, d)
-            if nouvel_etat != s["etat"]:
-                champs["etat"] = nouvel_etat
-            return self._changer(cx, s, quoi, champs, auteur)
+            avant = self._invites(sejour_id)
+            if propres is not None and propres != avant:
+                quoi.append("invites_modifies")
+            else:
+                propres = None
+            if not quoi:
+                return self.sejour(sejour_id)
+            if propres is not None:
+                cx.execute("DELETE FROM invites WHERE sejour_id = ?", (sejour_id,))
+                for rang, inv in enumerate(propres, 1):
+                    cx.execute("INSERT INTO invites (sejour_id, rang, personne_id, nom) VALUES (?, ?, ?, ?)",
+                               (sejour_id, rang, inv["personne_id"], inv["nom"]))
+            return self._changer(cx, s, quoi[0] if len(quoi) == 1 else "modifie", champs, auteur,
+                                 invites=(avant, propres) if propres is not None else None)
+
+    def modifier_dates(self, sejour_id: str, auteur: str, arrivee=None, depart=None,
+                       version_attendue: int | None = None) -> dict:
+        """Déplacer, allonger ou raccourcir (carte de HA, API)."""
+        return self.modifier(sejour_id, auteur, arrivee=arrivee, depart=depart, version_attendue=version_attendue)
 
     def modifier_invites(self, sejour_id: str, auteur: str, invites) -> dict:
-        propres = nettoyer_invites(invites)
-        with self.base.transaction() as cx:
-            s = self._ligne(sejour_id)
-            if s["etat"] in ETATS_FINIS:
-                raise Refus("Ce séjour est fini : il ne se modifie plus.")
-            avant = self._invites(sejour_id)
-            if avant == propres:
-                return self.sejour(sejour_id)
-            cx.execute("DELETE FROM invites WHERE sejour_id = ?", (sejour_id,))
-            for rang, inv in enumerate(propres, 1):
-                cx.execute("INSERT INTO invites (sejour_id, rang, personne_id, nom) VALUES (?, ?, ?, ?)",
-                           (sejour_id, rang, inv["personne_id"], inv["nom"]))
-            version = s["version"] + 1
-            cx.execute("UPDATE sejours SET version = ?, maj_le = ? WHERE id = ?", (version, _iso_maintenant(),
-                                                                                    sejour_id))
-            cx.execute("INSERT INTO historique (sejour_id, quand, quoi, avant, apres, auteur) "
-                       "VALUES (?, ?, 'invites_modifies', ?, ?, ?)",
-                       (sejour_id, _iso_maintenant(), en_json({"invites": avant}), en_json({"invites": propres}),
-                        auteur))
-            if self.annonces:
-                self.annonces.signaler(sejour_id, version)
-            return self.sejour(sejour_id)
+        return self.modifier(sejour_id, auteur, invites=invites or [])
 
     def annuler(self, sejour_id: str, auteur: str) -> dict:
         if auteur in ("registre",):

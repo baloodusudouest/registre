@@ -34,7 +34,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from . import __version__, dates, journal as historique, maison
-from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons
+from .abonnes import AbonneAppli, AbonneCalendrier, AbonneJetons, a_change_de_chambre
 from .annonces import Annonces
 from .auth import COMMUN, DUREE, Sessions, SessionsHote, en_https, role
 from .base import Base
@@ -109,6 +109,27 @@ def _noter_page_sillage(annonce: dict, reponse: dict) -> None:
                               "ON CONFLICT(chambre) DO UPDATE SET chemin = excluded.chemin, maj_le = excluded.maj_le",
                               (annonce["chambre"], reponse["chemin"][:200],
                                datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        _relire_pages_quittees(annonce)
+
+
+def _relire_pages_quittees(annonce: dict) -> None:
+    """0.17.0 : le séjour a changé de chambre, Sillage a refait la page de l'ancienne : son nouveau chemin se lit en
+    annonçant de nouveau un séjour resté dans cette chambre (version déjà reçue : sans effet là-bas, mais l'accusé porte
+    le chemin). Plus personne : chemin vide. Le drapeau évite que deux séjours échangés se relancent sans fin."""
+    if ETAT.get("relit_sillage"):
+        return
+    ETAT["relit_sillage"] = True
+    try:
+        for cle_ in a_change_de_chambre(ETAT["base"], annonce["id"]):
+            if cle_ == annonce["chambre"]:
+                continue
+            reste = next((s for s in ETAT["registre"].liste() if s["chambre"] == cle_ and not s["test"]), None)
+            if reste:
+                ETAT["abonnes"]["sillage"].livrer(ETAT["registre"].annonce(reste["id"]))
+            else:
+                ETAT["base"].executer("UPDATE pages_sillage SET chemin = '' WHERE chambre = ?", (cle_,))
+    finally:
+        ETAT["relit_sillage"] = False
 
 
 def _page_sillage(chambre: str) -> str:
@@ -1471,6 +1492,15 @@ def api_creer(request: Request, corps: dict = Body(...)):
     return _fiche(s["id"])
 
 
+@app.post("/api/sejours/{sejour_id}/modifier")
+def api_modifier(request: Request, sejour_id: str, corps: dict = Body(...)):
+    """0.17.0 : dates, chambre et invités d'un coup (bouton « Modifier » de la fiche) ; un champ absent ne bouge pas."""
+    ETAT["registre"].modifier(sejour_id, auteur(request), corps.get("arrivee"), corps.get("depart"),
+                              chambre=str(corps.get("chambre") or "") or None, invites=corps.get("invites"),
+                              version_attendue=corps.get("version"))
+    return _fiche(sejour_id)
+
+
 @app.post("/api/sejours/{sejour_id}/dates")
 def api_dates(request: Request, sejour_id: str, corps: dict = Body(...)):
     ETAT["registre"].modifier_dates(sejour_id, auteur(request), corps.get("arrivee"), corps.get("depart"),
@@ -1551,8 +1581,10 @@ def _noter_ecriture(service: str, quoi: str, detail: str, ok: bool, sejour_id: s
 # ================================================================ invitation et porte-carte (0.5.0)
 
 def _jeton_actif(sejour_id: str) -> str:
-    l = ETAT["base"].ligne("SELECT uid FROM jetons WHERE sejour_id = ? AND etat = 'actif' AND uid != '' "
-                           "ORDER BY id DESC LIMIT 1", (sejour_id,))
+    # 0.17.0 : celui de la chambre actuelle (pendant un changement de chambre, l'ancien est encore actif un instant)
+    l = ETAT["base"].ligne("SELECT j.uid FROM jetons j JOIN sejours s ON s.id = j.sejour_id AND s.chambre = j.chambre "
+                           "WHERE j.sejour_id = ? AND j.etat = 'actif' AND j.uid != '' ORDER BY j.id DESC LIMIT 1",
+                           (sejour_id,))
     return l["uid"] if l else ""
 
 

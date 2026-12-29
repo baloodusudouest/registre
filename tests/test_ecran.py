@@ -327,7 +327,7 @@ def test_deux_invites_sur_une_page(navigateur, adresse):
 
 
 def test_fiche_change_les_dates_au_calendrier(navigateur, adresse):
-    """0.6.0 : dans la fiche, « Modifier les dates » ouvre le même calendrier, limité au lit du séjour."""
+    """0.6.0 : dans la fiche, « Modifier » ouvre le même calendrier, limité au lit du séjour."""
     ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
     try:
         page.goto(adresse + "/#/nouveau")
@@ -336,11 +336,61 @@ def test_fiche_change_les_dates_au_calendrier(navigateur, adresse):
         page.get_by_label("Premier invité").fill("Théo Brun")
         page.get_by_role("button", name="Créer le séjour").click()
         page.get_by_role("heading", name="Théo Brun").wait_for()
-        page.get_by_role("button", name="Modifier les dates").click()
+        page.get_by_role("button", name="Modifier", exact=True).click()
         _dates(page, _jour(32), _jour(34), cal="dates-fiche")
         _controler(page, erreurs, "iphone-fiche-dates")
-        page.get_by_role("button", name="Enregistrer les dates").click()
-        page.get_by_text("Dates enregistrées.").wait_for()
+        page.get_by_role("button", name="Enregistrer", exact=True).click()
+        page.get_by_text("Séjour modifié.").wait_for()
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("taille", list(TAILLES))
+def test_modifier_chambre_dates_et_nom(navigateur, adresse, taille):
+    """0.17.0 : un seul « Modifier » : chambre prise refusée sur place, puis chambre et nom changés d'un coup."""
+    debut = 400 if taille == "pc" else 440
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, taille, None)
+    try:
+        for chambre, nom in (("jaune", "Yann Colin"), ("bleue", "Rose Imbert")):
+            page.goto(adresse + "/#/nouveau")
+            page.get_by_label("Chambre", exact=True).select_option(chambre)
+            _dates(page, _jour(debut), _jour(debut + 2))
+            page.get_by_label("Premier invité").fill(nom)
+            page.get_by_role("button", name="Créer le séjour").click()
+            page.get_by_role("heading", name=nom).wait_for()
+        assert page.get_by_role("button", name="Modifier les invités").count() == 0
+        page.get_by_role("button", name="Modifier", exact=True).click()
+        enregistrer = page.get_by_role("button", name="Enregistrer", exact=True)
+        page.get_by_label("Chambre", exact=True).locator("option", has_text="Chambre jaune").wait_for(state="attached")
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
+        page.get_by_text("Chambre jaune n'est pas libre à ces dates.").wait_for()
+        assert enregistrer.is_disabled()
+        page.get_by_label("Chambre", exact=True).select_option("verte")
+        page.locator("[data-modifier] [data-choix-personne]").first.fill("Rose Imbert-Colin")
+        _controler(page, erreurs, f"{taille}-modifier")
+        enregistrer.click()
+        page.get_by_text("Séjour modifié.").wait_for()
+        page.get_by_role("heading", name="Rose Imbert-Colin").wait_for()
+        page.get_by_text("Chambre verte, lit 1.").wait_for()
+        _controler(page, erreurs, f"{taille}-modifie")
+    finally:
+        ctx.close()
+
+
+def test_modifier_pendant_le_sejour_previent(navigateur, adresse):
+    """0.17.0 : séjour commencé : arrivée fixe ; changer de chambre prévient que l'accès change. Rien n'est enregistré."""
+    ctx, page, erreurs = _ouvrir(navigateur, adresse, "iphone", None)
+    try:
+        page.get_by_role("link", name="Camille Ferrand").first.click()
+        page.get_by_role("button", name="Modifier", exact=True).click()
+        page.get_by_label("Chambre", exact=True).locator("option", has_text="Chambre jaune").wait_for(state="attached")
+        assert page.get_by_label("Arrivée", exact=True).is_disabled()
+        assert page.locator("[data-avis-acces]").count() == 0
+        page.get_by_label("Chambre", exact=True).select_option("jaune")
+        page.locator("[data-avis-acces]").wait_for()
+        _controler(page, erreurs, "iphone-modifier-en-cours")
+        page.get_by_role("button", name="Laisser").click()
+        page.get_by_role("button", name="Modifier", exact=True).wait_for()
     finally:
         ctx.close()
 
