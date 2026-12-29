@@ -40,6 +40,7 @@ def test_ordre_du_menu_rail_et_changelog(navigateur, adresse, taille):  # noqa: 
             rail.locator("[data-version]").click()
             dialogue = page.get_by_role("dialog")
             dialogue.get_by_role("heading", name=re.compile("^Nouveautés")).wait_for()
+            dialogue.get_by_role("heading", level=3).first.wait_for()                                 # les versions sont lues au serveur
             assert __version__ in dialogue.inner_text()
             assert re.search(r"\d{1,2} \S+ 20\d\d", dialogue.get_by_role("heading", level=3).first.inner_text())   # « 19 déc. 2026 »
             page.keyboard.press("Escape")
